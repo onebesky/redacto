@@ -10,7 +10,8 @@ export type BuiltinEntityType =
   | 'URL'
   | 'SECRET'
   | 'PERSON'
-  | 'UUID';
+  | 'UUID'
+  | 'DATE';
 
 /**
  * An entity type. Built-in types autocomplete; any other `UPPER_SNAKE_CASE`
@@ -30,7 +31,8 @@ export type BuiltinDetectorName =
   | 'url'
   | 'secret'
   | 'name'
-  | 'uuid';
+  | 'uuid'
+  | 'date';
 
 /** A span reported by a detector. Offsets are UTF-16 code unit indices. */
 export interface DetectorMatch {
@@ -129,8 +131,11 @@ export interface ReplaceContext {
   rng: Rng;
 }
 
-/** Produces a replacement for a value. Must return a non-empty string. */
-export type Replacer = (context: ReplaceContext) => string;
+/**
+ * Produces a replacement for a value: a non-empty string, or `undefined` to
+ * let redacto use a token for this value instead.
+ */
+export type Replacer = (context: ReplaceContext) => string | undefined;
 
 /**
  * How a value is replaced.
@@ -163,6 +168,11 @@ export interface RedactOptions {
   strategy?: Strategy | StrategyByType;
   /**
    * Detectors to run: built-in names and/or your own {@link Detector}s.
+   *
+   * Note that the built-in `name` detector is a heuristic and misses many
+   * names; list the names you know under `terms`. Dates are only redacted
+   * when `'date'` or a `dateDetector(...)` is included.
+   *
    * Replaces the default set; spread `defaultDetectors` to extend it.
    */
   detectors?: readonly (BuiltinDetectorName | Detector)[];

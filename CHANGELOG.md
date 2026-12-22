@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `date` detector (opt-in) and `dateDetector(options)` to configure notations, day and month order,
+  year range, context words, month names and extra patterns. Fake dates keep the original notation.
+- `builtinFakers`, so the built-in fake generators can be reused for custom entity types.
+- A replacer may return `undefined` to fall back to a token.
+
+### Changed
+
+- The README states the limits of name detection up front and explains how to close the gap.
+
 ## [0.1.0]
 
 Initial release.

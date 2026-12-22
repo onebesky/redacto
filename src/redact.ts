@@ -342,7 +342,7 @@ function redactText(
       const aligned = type === 'PERSON' ? index.alignedNamePart(value) : undefined;
       if (aligned !== undefined && !isTaken(aligned)) replacement = aligned;
       else {
-        const faker = config.fakers[type] ?? (builtinFakers[type] as Replacer | undefined);
+        const faker = config.fakers[type] ?? builtinFakers[type];
         replacement = generated(type, value, faker);
       }
     } else if (known.length === 0 && typeof strategy === 'function') {

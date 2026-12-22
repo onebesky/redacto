@@ -24,6 +24,9 @@ restore(answer, map);
 // 'I emailed sarah.connor@skynet.io and left Sarah Connor a voicemail on +1 (415) 555-2671.'
 ```
 
+> [!WARNING]
+> **Person names are only partly detected.** redacto finds names by rules: after a title (`Dr. Chen`), or a common given name followed by a surname (`Sarah Connor`). It misses lone first names, lowercase names, and names it has no cue for. In `Thanks, john. Regards, Priyanka` nothing is redacted. If names matter to you, pass the ones you know through [`terms`](#your-own-sensitive-data) and read [Accuracy and limitations](#accuracy-and-limitations) before relying on the defaults.
+
 ## Contents
 
 - [Why](#why)
@@ -31,6 +34,8 @@ restore(answer, map);
 - [Replacement strategies](#replacement-strategies)
 - [What it detects](#what-it-detects)
 - [Your own sensitive data](#your-own-sensitive-data)
+- [Dates](#dates)
+- [Names](#names)
 - [Conversations](#conversations)
 - [Restoring](#restoring)
 - [Files and the command line](#files-and-the-command-line)
@@ -121,8 +126,9 @@ To replace only some of the built-in fakes, pass `fakers: { EMAIL: (ctx) => … 
 | `MAC_ADDRESS` | `mac`        | MAC addresses                                                                                                                                                      |
 | `URL`         | `url`        | `http(s)://` and `www.` URLs                                                                                                                                       |
 | `SECRET`      | `secret`     | AWS, GitHub, Slack, Stripe, Google, npm and `sk-` keys, JWTs, bearer tokens, private key blocks, passwords in connection strings and in `password = …` assignments |
-| `PERSON`      | `name`       | Names after a title (`Dr. Chen`) and common given names followed by a surname (`Sarah Connor`)                                                                     |
+| `PERSON`      | `name`       | **Heuristic, incomplete.** Names after a title (`Dr. Chen`) and common given names followed by a surname (`Sarah Connor`). See [Names](#names)                     |
 | `UUID`        | `uuid`       | UUIDs. Not enabled by default                                                                                                                                      |
+| `DATE`        | `date`       | Calendar dates. Not enabled by default, and configurable. See [Dates](#dates)                                                                                      |
 
 Select detectors by name. The list replaces the default set:
 
@@ -189,7 +195,64 @@ const orderId = regexDetector({
 redact(text, { detectors: [...defaultDetectors, licensePlate, orderId] });
 ```
 
-A detector that wraps a local NER model fits the same interface, if you need better recall on names than rules can give.
+## Dates
+
+Dates are not redacted by default: most dates in a text are not personal, and a model often needs them. Turn the `date` detector on to redact all of them, or configure `dateDetector` to pick the ones that matter.
+
+```ts
+import { dateDetector, defaultDetectors, redact } from 'redacto';
+
+const text = 'Sarah Connor, born 17/05/1990, has an appointment on 03/04/2024.';
+
+// Every date
+redact(text, { detectors: [...defaultDetectors, 'date'] }).text;
+// '[PERSON_1], born [DATE_1], has an appointment on [DATE_2].'
+
+// Only dates of birth
+const birthDates = dateDetector({
+  type: 'DATE_OF_BIRTH',
+  order: 'DMY',
+  context: ['born', 'DOB', 'date of birth'],
+});
+redact(text, { detectors: [...defaultDetectors, birthDates] }).text;
+// '[PERSON_1], born [DATE_OF_BIRTH_1], has an appointment on 03/04/2024.'
+```
+
+| Option               | Default                         | Description                                                                                                      |
+| -------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `formats`            | `['iso', 'numeric', 'written']` | `iso`: `2024-01-15`, with optional time. `numeric`: `15/01/2024`. `written`: `15 January 2024`, `Jan 15th, 2024` |
+| `order`              | `'any'`                         | `'DMY'` or `'MDY'` rejects numeric dates that are invalid in that order                                          |
+| `twoDigitYears`      | `false`                         | Accept `15/01/24`                                                                                                |
+| `minYear`, `maxYear` | `1900`, `2100`                  | Years outside the range are not dates                                                                            |
+| `context`            |                                 | Words or a regular expression that must lead up to the date                                                      |
+| `contextWindow`      | `40`                            | How many characters before the date are searched for `context`                                                   |
+| `monthNames`         |                                 | Month names in other languages, in addition to English                                                           |
+| `patterns`           |                                 | Extra regular expressions that count as dates, such as `/\bQ[1-4] \d{4}\b/`                                      |
+| `type`, `name`       | `'DATE'`, `'date'`              | Entity type and detector name of the matches                                                                     |
+
+Dates are validated (no 30 February, no month 13). With the `fake` strategy a date becomes a random valid date in the same notation; to use that for your own type, pass `fakers: { DATE_OF_BIRTH: builtinFakers.DATE }`.
+
+## Names
+
+Names are the hardest thing to find without a language model, and redacto does not pretend otherwise. The built-in `name` detector is rule-based:
+
+| Text                                  | Result                                                 |
+| ------------------------------------- | ------------------------------------------------------ |
+| `Dr. Chen`, `Mrs Okonkwo`             | found: a title precedes the name                       |
+| `Sarah Connor`, `John F. Kennedy`     | found: a common given name, then a surname             |
+| `Sarah` after `Sarah Connor` was seen | found: part of a name that is already known            |
+| `Priyanka`, `Regards, Tom`            | **missed**: a lone name with no cue                    |
+| `Xiuying Zhang`, `Oluwaseun Adebayo`  | **missed**: the given name is not in the built-in list |
+| `sarah connor`, `SARAH CONNOR`        | **missed**: not written in name case                   |
+| `Grace Period`, `Mark Down`           | possible false positive                                |
+
+Ways to close the gap, from most to least reliable:
+
+1. **Supply the names you know.** In most applications the names in a prompt come from your own records: the customer, the account owner, the people on a ticket. Pass them as `terms: { PERSON: [...] }`. They are matched exactly and with full confidence, and lists of tens of thousands are fast.
+2. **Run a named-entity model and pass its findings as `terms`.** redacto has no model built in. If you run one yourself, such as a local NER model, feed the names it finds into `terms` for that text. Everything else (consistent replacements, the map, restoring) works unchanged.
+3. **Add patterns** for the places names appear in your data, for example `patterns: { PERSON: /(?<=^From: ).+$/m }`.
+
+Detectors are synchronous, so a model cannot be called from inside one; step 2 is the supported way to combine redacto with a model today.
 
 ## Conversations
 
@@ -306,6 +369,8 @@ redacto reads text. To redact PDF or Word documents, extract their text with a t
 | `mergeMaps(...maps)`                     | Combines maps, throwing if they contradict each other                         |
 | `assertValidMap(value)`                  | Validates a map loaded from storage                                           |
 | `regexDetector(spec)`                    | Builds a detector from a regular expression                                   |
+| `dateDetector(options?)`                 | Builds a configurable date detector                                           |
+| `builtinFakers`                          | The built-in fake generators by entity type, for reuse with your own types    |
 
 ### Redact options
 
@@ -346,8 +411,9 @@ The map is plain JSON. It contains every original value, so store it with the sa
 redacto is a rules engine, and it is honest about what that means.
 
 - **Structured data is where it is strong.** Emails, card numbers, IBANs, SSNs, IP addresses and well-known key formats have shapes and checksums that rules detect with high precision.
-- **Names are a heuristic.** The `name` detector needs a cue: a title, or a common given name followed by a capitalised surname. It will miss unusual names, single names without a title, and names in lowercase, and it can flag a capitalised phrase that is not a name. For reliable name redaction, supply the names you know through `terms`, or plug in a detector backed by an NER model.
-- **Not detected:** postal addresses, dates of birth, national ID formats other than the US SSN, and free-form medical or financial details. Add `patterns` or detectors for the formats that matter to you.
+- **Names are a heuristic.** The `name` detector needs a cue: a title, or a common given name followed by a capitalised surname. It will miss unusual names, single names without a title, and names in lowercase, and it can flag a capitalised phrase that is not a name. For reliable name redaction, supply the names you know through `terms`. See [Names](#names).
+- **Dates are opt-in.** No date is redacted unless you enable the `date` detector. See [Dates](#dates).
+- **Not detected:** postal addresses, national ID formats other than the US SSN, and free-form medical or financial details. Add `patterns` or detectors for the formats that matter to you.
 - **Phone numbers are ambiguous.** Without a `+` prefix or a recognisable national format, a digit sequence is only treated as a phone number when a word such as "phone" or "tel" precedes it.
 - **Fakes share a namespace with real text.** A fake is guaranteed not to occur in the text being redacted, and a session also keeps fake names away from words used earlier in the conversation. If a real name later turns out to equal a fake one, it gets a replacement of its own. A session resumed from a stored map no longer knows the earlier texts, so this protection starts afresh. Tokens have none of these concerns; use them when you need a hard guarantee.
 - **Pass original text to `redact`.** Replacements from the map are recognised in the input and left alone, so re-redacting chat history is safe. The exception is a lone word of a fake person name, which is treated as real text for the reason above.
@@ -357,7 +423,7 @@ Redaction reduces risk; it is not proof of anonymisation. What remains in the te
 
 ### Compared with Amazon Comprehend
 
-Comprehend's PII detection uses a trained model and is better at finding names and addresses in free text. redacto runs locally with no per-request cost, is deterministic, catches secrets and credentials, and handles the round trip (consistent replacements, the map, restoring model output) that Comprehend leaves to you. If you already know most of the names involved, or your sensitive data is mostly structured, redacto can replace it outright.
+Comprehend's PII detection uses a trained model and is considerably better at finding names and addresses in free text; redacto's name detection is not a substitute for it. redacto runs locally with no per-request cost, is deterministic, catches secrets and credentials, and handles the round trip (consistent replacements, the map, restoring model output) that Comprehend leaves to you. If you already know the names involved and can pass them as `terms`, or your sensitive data is mostly structured, redacto can replace it. If you depend on finding unknown names in free text, it cannot do that on its own.
 
 ## Security notes
 

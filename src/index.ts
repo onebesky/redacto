@@ -7,8 +7,14 @@ export {
   restoreObject,
 } from './restore.js';
 export { assertValidMap, createMap, mergeMaps } from './map.js';
-export { builtinDetectors, defaultDetectors, regexDetector } from './detectors/index.js';
-export type { RegexDetectorSpec } from './detectors/index.js';
+export {
+  builtinDetectors,
+  dateDetector,
+  defaultDetectors,
+  regexDetector,
+} from './detectors/index.js';
+export type { DateDetectorOptions, DateFormat, RegexDetectorSpec } from './detectors/index.js';
+export { builtinFakers } from './strategies/fake.js';
 export { RedactoError } from './errors.js';
 export type { RedactoErrorCode } from './errors.js';
 export type {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRedactor, detect, redact, restore } from '../src/index.js';
+import { createRedactor, defaultDetectors, detect, redact, restore } from '../src/index.js';
 
 /** Runs `task` and fails when it takes implausibly long for linear-time code. */
 function quickly<T>(task: () => T, limitMs = 5000): T {
@@ -40,8 +40,11 @@ describe('scale', () => {
     ['url schemes', 'http://'],
     ['assignments', 'password='],
     ['iban prefixes', 'GB82 '],
+    ['date fragments', '2024-01-'],
+    ['month names', '15 January '],
   ])('stays linear on repeated %s', (_, unit) => {
-    quickly(() => detect(unit.repeat(Math.ceil(300_000 / unit.length))));
+    const detectors = [...defaultDetectors, 'date'] as const;
+    quickly(() => detect(unit.repeat(Math.ceil(300_000 / unit.length)), { detectors }));
   });
 });
 

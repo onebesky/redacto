@@ -33,6 +33,11 @@ Options
   -h, --help               Show this help
   -v, --version            Show the version
 
+Notes
+  Person names are found by simple rules and many are missed. Pass the names
+  you know with --term PERSON="Jane Doe". Dates are only redacted with
+  --detectors that include "date".
+
 Examples
   redacto redact notes.txt -m notes.map.json -o notes.redacted.txt
   cat prompt.txt | redacto redact -s fake -m map.json | my-llm | redacto restore -m map.json

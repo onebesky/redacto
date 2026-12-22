@@ -1,5 +1,6 @@
 import { FAKE_FAMILY_NAMES, FAKE_GIVEN_NAMES, GIVEN_NAMES } from '../data/names.js';
-import type { ReplaceContext, Rng } from '../types.js';
+import { ENGLISH_MONTHS, ISO_DATE, NUMERIC_DATE, writtenDatePatterns } from '../detectors/date.js';
+import type { Replacer, Rng } from '../types.js';
 import { ibanCheckDigits, luhnCheckDigit } from '../utils/checksum.js';
 
 const LOWER = 'abcdefghijklmnopqrstuvwxyz';
@@ -10,11 +11,7 @@ const HEX = '0123456789abcdef';
 const DOMAINS = ['example.com', 'example.org', 'example.net'] as const;
 const DOC_NETWORKS = ['192.0.2', '198.51.100', '203.0.113'] as const;
 
-/**
- * A built-in fake generator. Returning `undefined` means "no sensible fake
- * for this value"; redacto then falls back to a token.
- */
-export type BuiltinFaker = (context: ReplaceContext) => string | undefined;
+type BuiltinFaker = Replacer;
 
 /** Replaces letters and digits with random ones of the same class. */
 function scramble(value: string, rng: Rng): string {
@@ -122,7 +119,78 @@ const person: BuiltinFaker = ({ value, rng }) => {
     .join(' ');
 };
 
-export const builtinFakers: Readonly<Record<string, BuiltinFaker>> = Object.freeze({
+// Private, non-global copies: the shared patterns carry `lastIndex` state.
+const local = (pattern: RegExp): RegExp =>
+  new RegExp(pattern.source, pattern.flags.replace('g', ''));
+const ISO = local(ISO_DATE);
+const NUMERIC = local(NUMERIC_DATE);
+const WRITTEN_DATES = writtenDatePatterns().map(local);
+const FULL_MONTHS = new Set(ENGLISH_MONTHS.map((month) => month.toLowerCase()));
+
+/** Rewrites the captured groups of `match` in place, keeping everything between them. */
+function replaceGroups(match: RegExpExecArray, values: Record<string, string>): string {
+  const spans = Object.entries(values)
+    .map(([group, text]) => ({ span: match.indices!.groups![group]!, text }))
+    .sort((a, b) => b.span[0] - a.span[0]);
+  let out = match[0];
+  for (const { span, text } of spans) {
+    out = out.slice(0, span[0] - match.index) + text + out.slice(span[1] - match.index);
+  }
+  return out;
+}
+
+/** A random date in the notation of the original. The time of day, if any, is kept. */
+const date: BuiltinFaker = ({ value, rng }) => {
+  const like = (sample: string, n: number): string => String(n).padStart(sample.length, '0');
+  const year = (sample: string): string =>
+    sample.length === 2 ? like(sample, rng.int(0, 99)) : String(rng.int(1950, 2030));
+  const anchored = (pattern: RegExp): RegExpExecArray | null => {
+    const match = pattern.exec(value);
+    return match?.index === 0 && match[0].length === value.length ? match : null;
+  };
+
+  const iso = anchored(ISO);
+  if (iso) {
+    const { y, m, d } = iso.groups!;
+    return replaceGroups(iso, {
+      y: year(y!),
+      m: like(m!, rng.int(1, 12)),
+      d: like(d!, rng.int(1, 28)),
+    });
+  }
+  const numeric = anchored(NUMERIC);
+  if (numeric) {
+    const { a, b, y } = numeric.groups!;
+    // Both numbers stay at 12 or below, so the fake is valid in either order.
+    return replaceGroups(numeric, {
+      a: like(a!, rng.int(1, 12)),
+      b: like(b!, rng.int(1, 12)),
+      y: year(y!),
+    });
+  }
+  for (const pattern of WRITTEN_DATES) {
+    const written = anchored(pattern);
+    if (!written) continue;
+    const { d, mon, y } = written.groups!;
+    let month: string = rng.pick(ENGLISH_MONTHS);
+    if (!FULL_MONTHS.has(mon!.toLowerCase())) month = month.slice(0, 3);
+    if (mon === mon!.toUpperCase()) month = month.toUpperCase();
+    else if (mon === mon!.toLowerCase()) month = month.toLowerCase();
+    const day = rng.int(1, 28);
+    // Keep "1st/2nd/3rd/4th" grammatical for the new day.
+    const suffix = ['th', 'st', 'nd', 'rd'][day % 10 > 3 || (day > 10 && day < 14) ? 0 : day % 10]!;
+    const fake = replaceGroups(written, { d: like(d!, day), mon: month, y: year(y!) });
+    return fake.replace(/(?<=\d)(?:st|nd|rd|th)\b/i, suffix);
+  }
+  // A notation we cannot rebuild, e.g. from a custom pattern.
+  return undefined;
+};
+
+/**
+ * The fake generators behind the `fake` strategy, by entity type. Reuse them
+ * for your own types: `fakers: { DATE_OF_BIRTH: builtinFakers.DATE }`.
+ */
+export const builtinFakers: Readonly<Record<string, Replacer>> = Object.freeze({
   EMAIL: email,
   PHONE: phone,
   CREDIT_CARD: creditCard,
@@ -134,4 +202,5 @@ export const builtinFakers: Readonly<Record<string, BuiltinFaker>> = Object.free
   SECRET: secret,
   UUID: uuid,
   PERSON: person,
+  DATE: date,
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   createRedactor,
+  dateDetector,
+  defaultDetectors,
   detect,
   redact,
   redactObject,
@@ -60,6 +62,34 @@ describe('README examples', () => {
     });
     expect(result.text).toBe(
       '[PROJECT_1] launch: ticket [EMPLOYEE_ID_1], ask [PERSON_1] ([EMAIL_1]) or support@acme.io',
+    );
+  });
+
+  it('dates', () => {
+    const text = 'Sarah Connor, born 17/05/1990, has an appointment on 03/04/2024.';
+    expect(redact(text, { detectors: [...defaultDetectors, 'date'] }).text).toBe(
+      '[PERSON_1], born [DATE_1], has an appointment on [DATE_2].',
+    );
+    const birthDates = dateDetector({
+      type: 'DATE_OF_BIRTH',
+      order: 'DMY',
+      context: ['born', 'DOB', 'date of birth'],
+    });
+    expect(redact(text, { detectors: [...defaultDetectors, birthDates] }).text).toBe(
+      '[PERSON_1], born [DATE_OF_BIRTH_1], has an appointment on 03/04/2024.',
+    );
+  });
+
+  it('names: what is found and what is missed', () => {
+    const found = (text: string): string[] => detect(text).map((entity) => entity.value);
+    expect(found('Dr. Chen and Mrs Okonkwo')).toEqual(['Chen', 'Okonkwo']);
+    expect(found('Sarah Connor, John F. Kennedy')).toEqual(['Sarah Connor', 'John F. Kennedy']);
+    expect(found('Thanks, john. Regards, Priyanka')).toEqual([]);
+    expect(found('Regards, Tom')).toEqual([]);
+    expect(found('Xiuying Zhang, Oluwaseun Adebayo')).toEqual([]);
+    expect(found('sarah connor, SARAH CONNOR')).toEqual([]);
+    expect(redact('From: Priyanka\nHi', { patterns: { PERSON: /(?<=^From: ).+$/m } }).text).toBe(
+      'From: [PERSON_1]\nHi',
     );
   });
 
