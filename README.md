@@ -38,18 +38,21 @@ restore(answer, map);
 
 - [Why](#why)
 - [Install](#install)
+- [Examples](#examples)
 - [Replacement strategies](#replacement-strategies)
 - [What it detects](#what-it-detects)
 - [Your own sensitive data](#your-own-sensitive-data)
 - [Dates](#dates)
 - [Names](#names)
 - [Finding names with a local model](#finding-names-with-a-local-model)
+- [Extending redacto](#extending-redacto)
 - [Conversations](#conversations)
 - [Restoring](#restoring)
 - [Files and the command line](#files-and-the-command-line)
 - [API](#api)
 - [Accuracy and limitations](#accuracy-and-limitations)
 - [Security notes](#security-notes)
+- [License and dependencies](#license-and-dependencies)
 
 ## Why
 
@@ -64,6 +67,81 @@ Sending customer data to a hosted model is often a compliance problem, and a clo
 
 ```sh
 npm install redacto
+```
+
+## Examples
+
+Every output below is produced by the library; the test suite checks them.
+
+### A support message
+
+```ts
+import { redact } from 'redacto';
+
+const input = `Hi, I'm Sarah Connor. My card 4111 1111 1111 1111 was charged twice.
+Reach me at sarah.connor@example.com or +1 (415) 555-2671.`;
+
+redact(input, { strategy }).text;
+```
+
+| `strategy`          | Output                                                                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `'token'` (default) | `Hi, I'm [PERSON_1]. My card [CREDIT_CARD_1] was charged twice.`<br>`Reach me at [EMAIL_1] or [PHONE_1].`                              |
+| `'fake'`            | `Hi, I'm Tobias Langley. My card 4300 5381 9429 4532 was charged twice.`<br>`Reach me at ivy.ibarra@example.com or +1 (647) 191-2124.` |
+| `'label'`           | `Hi, I'm [PERSON]. My card [CREDIT_CARD] was charged twice.`<br>`Reach me at [EMAIL] or [PHONE].`                                      |
+| `'mask'`            | `Hi, I'm ***** ******. My card **** **** **** **** was charged twice.`<br>`Reach me at ************************ or ** ***** ********.` |
+
+The fake values shown come from `seed: 'docs'`; without a seed they differ on every run. `token` and `fake` can be restored, `label` and `mask` cannot.
+
+### Logs and configuration
+
+```
+2026-03-02 10:14:07 login ok user=maria@corp.example ip=203.0.113.42
+export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
+curl https://api.internal.example/v1/users
+```
+
+becomes
+
+```
+2026-03-02 10:14:07 login ok user=[EMAIL_1] ip=[IP_ADDRESS_1]
+export AWS_ACCESS_KEY_ID=[SECRET_1]
+curl [URL_1]
+```
+
+The timestamp stays, because dates are [opt-in](#dates).
+
+### Chat messages
+
+`redactObject` walks any JSON-like value and uses one map for all of it, so the same person gets the same token in every message:
+
+```ts
+redactObject([
+  { role: 'user', content: 'Refund Dr. Chen, IBAN GB82 WEST 1234 5698 7654 32' },
+  { role: 'user', content: 'Chen asked again' },
+]).value;
+// [
+//   { role: 'user', content: 'Refund Dr. [PERSON_1], IBAN [IBAN_1]' },
+//   { role: 'user', content: '[PERSON_1] asked again' },
+// ]
+```
+
+### Your own identifiers, and the round trip
+
+```ts
+const { text, map } = redact('Ticket for Priyanka Raman (order ORD-48213), project Bluebird.', {
+  terms: { PERSON: ['Priyanka Raman'], PROJECT: ['Bluebird'] },
+  patterns: { ORDER_ID: /\bORD-\d+\b/ },
+});
+// text: 'Ticket for [PERSON_1] (order [ORDER_ID_1]), project [PROJECT_1].'
+// map:  { version: 1, entries: [
+//         { replacement: '[PERSON_1]',   original: 'Priyanka Raman', type: 'PERSON' },
+//         { replacement: '[ORDER_ID_1]', original: 'ORD-48213',      type: 'ORDER_ID' },
+//         { replacement: '[PROJECT_1]',  original: 'Bluebird',       type: 'PROJECT' } ] }
+
+// The model answers using the tokens; restore puts the values back.
+restore('I refunded [PERSON_1] for [ORDER_ID_1].', map);
+// 'I refunded Priyanka Raman for ORD-48213.'
 ```
 
 ## Replacement strategies
@@ -292,6 +370,112 @@ What to know before you use it:
 
 See the [`redacto-ner` README](packages/ner/README.md) for all options. Any model, service or library can be plugged in the same way: an async detector is an object with `name`, `type` and an async `detect(text)` that returns `{ start, end }` matches.
 
+## Extending redacto
+
+Everything redacto does is built from three small pieces that you can supply yourself: detectors that find values, replacers that produce stand-ins, and a token format. Nothing needs to be forked.
+
+### A detector from a regular expression
+
+```ts
+import { defaultDetectors, redact, regexDetector } from 'redacto';
+
+const plate = regexDetector({
+  name: 'uk-plate',
+  type: 'LICENSE_PLATE',
+  pattern: /\b[A-Z]{2}\d{2} ?[A-Z]{3}\b/g,
+  score: 0.8,
+  // validate: (match) => boolean, for checksums and other checks a pattern cannot express
+});
+```
+
+### A detector with its own logic
+
+A detector is an object with a `name`, an entity `type` in `UPPER_SNAKE_CASE`, and a `detect(text)` that yields `{ start, end }` positions. It can consult anything you have in memory:
+
+```ts
+import type { Detector } from 'redacto';
+
+const employees = new Set(['E1042', 'E2210']);
+
+const employeeId: Detector = {
+  name: 'employee-id',
+  type: 'EMPLOYEE_ID',
+  *detect(text) {
+    for (const match of text.matchAll(/\bE\d{4}\b/g)) {
+      if (employees.has(match[0])) yield { start: match.index, end: match.index + match[0].length };
+    }
+  },
+};
+
+redact('Car AB12 CDE belongs to E1042, not E9999.', {
+  detectors: [...defaultDetectors, plate, employeeId],
+}).text;
+// 'Car [LICENSE_PLATE_1] belongs to [EMPLOYEE_ID_1], not E9999.'
+```
+
+A match may also carry its own `type` and `score`, so one detector can report several kinds of entity. When detectors overlap, the longest match wins, then the highest score.
+
+### A detector that calls a model or a service
+
+Return a promise, or write an `async *detect`, and use the async functions. This is how [`redacto-ner`](#finding-names-with-a-local-model) is built, and it is the place to plug in any other model or lookup:
+
+```ts
+import { redactAsync, type AsyncDetector } from 'redacto';
+
+const crm: AsyncDetector = {
+  name: 'crm-customers',
+  type: 'PERSON',
+  async detect(text) {
+    const names = await findCustomerNames(text); // your code
+    return names.map(({ start, end }) => ({ start, end, score: 0.95 }));
+  },
+};
+
+await redactAsync(text, { detectors: [...defaultDetectors, crm] });
+```
+
+### Fake values for your own types
+
+The `fake` strategy uses a token for types it has no generator for. Add generators with `fakers`; `rng` is seeded, so output is reproducible when you pass a `seed`:
+
+```ts
+redact('Car AB12 CDE belongs to E1042.', {
+  detectors: [plate, employeeId],
+  strategy: 'fake',
+  fakers: {
+    LICENSE_PLATE: ({ rng }) => `ZZ${rng.int(10, 99)} ZZZ`,
+    EMPLOYEE_ID: ({ index }) => `E000${index}`,
+  },
+}).text;
+// 'Car ZZ35 ZZZ belongs to E0001.'   (with seed: 'docs')
+```
+
+redacto calls a generator again if its result is already in use or occurs in the text, and falls back to a token if it returns `undefined`. The built-in generators are exported as `builtinFakers` for reuse.
+
+### Your own replacement scheme
+
+```ts
+// A function as the strategy replaces every value your way; it is still reversible.
+redact('Mail a@b.io and c@d.io', {
+  strategy: ({ type, index }) => `<${type.toLowerCase()}:${index}>`,
+}).text;
+// 'Mail <email:1> and <email:2>'
+
+// Or keep tokens and change only their look.
+redact('Mail a@b.io', { tokenFormat: (type, n) => `{{${type}_${n}}}` }).text;
+// 'Mail {{EMAIL_1}}'
+
+// Strategies can differ per type.
+redact('Card 4111 1111 1111 1111, mail a@b.io', {
+  strategy: { default: 'token', CREDIT_CARD: 'mask', EMAIL: 'fake' },
+}).text;
+// 'Card **** **** **** ****, mail ivy.ibarra@example.com'   (with seed: 'docs')
+```
+
+### Sharing an extension
+
+A detector is plain data and functions, so it can live in your codebase or be published as its own package; `packages/ner` in this repository is a worked example of the latter. Detectors that are broadly useful and need no dependencies are welcome in the core. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+
 ## Conversations
 
 Replacements must stay consistent across the turns of a chat. A session keeps one map and extends it with every call:
@@ -482,10 +666,19 @@ redacto runs in your process with no network access, costs nothing per call, giv
 - The built-in detectors are tested against adversarial input to make sure their running time stays linear in the length of the text.
 - To report a vulnerability, see [SECURITY.md](./SECURITY.md).
 
+## License and dependencies
+
+redacto and redacto-ner are released under the [MIT License](./LICENSE): free to use, modify and distribute, including commercially, as long as the copyright notice is kept.
+
+- **`redacto` has no runtime dependencies**, so installing it brings in no third-party code.
+- **Development tools** (TypeScript, tsup, Vitest, ESLint, Prettier and what they pull in) are used only to build and test. All are under permissive licenses (MIT, Apache-2.0, ISC, BSD, Blue Oak) except `lightningcss`, a build-time tool under MPL-2.0, which is not modified or shipped. `npm run check:licenses` enforces an allowlist in CI.
+- **`redacto-ner` is optional**, and what it needs is installed by you, not bundled:
+  - [Transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0) and ONNX Runtime (MIT).
+  - Transformers.js depends on `sharp`, whose prebuilt `libvips` binaries are LGPL-3.0-or-later. They are dynamically linked and unmodified. redacto-ner does not use them, but they are installed.
+  - The default model, [`Xenova/bert-base-NER`](https://huggingface.co/Xenova/bert-base-NER), is published under MIT. It was trained on the CoNLL-2003 dataset; check the terms of any model you choose against your own use.
+
+This is a summary for orientation, not legal advice.
+
 ## Contributing
 
-Issues and pull requests are welcome, in particular new detectors with tests. See [CONTRIBUTING.md](./CONTRIBUTING.md).
-
-## License
-
-[MIT](./LICENSE)
+Bug reports, new detectors and documentation fixes are welcome. [CONTRIBUTING.md](./CONTRIBUTING.md) explains how to set up, what makes a change easy to merge, and how contributions are licensed.

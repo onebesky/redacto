@@ -7,9 +7,11 @@ import {
   redact,
   redactAsync,
   redactObject,
+  regexDetector,
   restore,
   restoreObject,
   type AsyncDetector,
+  type Detector,
 } from '../src/index.js';
 
 /** Keeps the outputs shown in README.md true. */
@@ -112,6 +114,115 @@ describe('README examples', () => {
     expect(() => redact('Tom', options)).toThrow(
       expect.objectContaining({ code: 'ASYNC_REQUIRED' }),
     );
+  });
+
+  it('examples: a support message', () => {
+    const input = `Hi, I'm Sarah Connor. My card 4111 1111 1111 1111 was charged twice.
+Reach me at sarah.connor@example.com or +1 (415) 555-2671.`;
+    const out = (strategy: 'token' | 'fake' | 'label' | 'mask'): string =>
+      redact(input, { strategy, seed: 'docs' }).text;
+    expect(out('token')).toBe(
+      "Hi, I'm [PERSON_1]. My card [CREDIT_CARD_1] was charged twice.\nReach me at [EMAIL_1] or [PHONE_1].",
+    );
+    expect(out('fake')).toBe(
+      "Hi, I'm Tobias Langley. My card 4300 5381 9429 4532 was charged twice.\nReach me at ivy.ibarra@example.com or +1 (647) 191-2124.",
+    );
+    expect(out('label')).toBe(
+      "Hi, I'm [PERSON]. My card [CREDIT_CARD] was charged twice.\nReach me at [EMAIL] or [PHONE].",
+    );
+    expect(out('mask')).toBe(
+      "Hi, I'm ***** ******. My card **** **** **** **** was charged twice.\nReach me at ************************ or ** ***** ********.",
+    );
+  });
+
+  it('examples: logs, chat messages and the round trip', () => {
+    const log = [
+      '2026-03-02 10:14:07 login ok user=maria@corp.example ip=203.0.113.42',
+      `export AWS_ACCESS_KEY_ID=${['AKIA', 'IOSFODNN7EXAMPLE'].join('')}`,
+      'curl https://api.internal.example/v1/users',
+    ].join('\n');
+    expect(redact(log).text).toBe(
+      [
+        '2026-03-02 10:14:07 login ok user=[EMAIL_1] ip=[IP_ADDRESS_1]',
+        'export AWS_ACCESS_KEY_ID=[SECRET_1]',
+        'curl [URL_1]',
+      ].join('\n'),
+    );
+    expect(
+      redactObject([
+        { role: 'user', content: 'Refund Dr. Chen, IBAN GB82 WEST 1234 5698 7654 32' },
+        { role: 'user', content: 'Chen asked again' },
+      ]).value,
+    ).toEqual([
+      { role: 'user', content: 'Refund Dr. [PERSON_1], IBAN [IBAN_1]' },
+      { role: 'user', content: '[PERSON_1] asked again' },
+    ]);
+    const { text, map } = redact('Ticket for Priyanka Raman (order ORD-48213), project Bluebird.', {
+      terms: { PERSON: ['Priyanka Raman'], PROJECT: ['Bluebird'] },
+      patterns: { ORDER_ID: /\bORD-\d+\b/ },
+    });
+    expect(text).toBe('Ticket for [PERSON_1] (order [ORDER_ID_1]), project [PROJECT_1].');
+    expect(map).toEqual({
+      version: 1,
+      entries: [
+        { replacement: '[PERSON_1]', original: 'Priyanka Raman', type: 'PERSON' },
+        { replacement: '[ORDER_ID_1]', original: 'ORD-48213', type: 'ORDER_ID' },
+        { replacement: '[PROJECT_1]', original: 'Bluebird', type: 'PROJECT' },
+      ],
+    });
+    expect(restore('I refunded [PERSON_1] for [ORDER_ID_1].', map)).toBe(
+      'I refunded Priyanka Raman for ORD-48213.',
+    );
+  });
+
+  it('extending', () => {
+    const plate = regexDetector({
+      name: 'uk-plate',
+      type: 'LICENSE_PLATE',
+      pattern: /\b[A-Z]{2}\d{2} ?[A-Z]{3}\b/g,
+      score: 0.8,
+    });
+    const employees = new Set(['E1042', 'E2210']);
+    const employeeId: Detector = {
+      name: 'employee-id',
+      type: 'EMPLOYEE_ID',
+      *detect(text) {
+        for (const match of text.matchAll(/\bE\d{4}\b/g)) {
+          if (employees.has(match[0]))
+            yield { start: match.index, end: match.index + match[0].length };
+        }
+      },
+    };
+    expect(
+      redact('Car AB12 CDE belongs to E1042, not E9999.', {
+        detectors: [...defaultDetectors, plate, employeeId],
+      }).text,
+    ).toBe('Car [LICENSE_PLATE_1] belongs to [EMPLOYEE_ID_1], not E9999.');
+    expect(
+      redact('Car AB12 CDE belongs to E1042.', {
+        detectors: [plate, employeeId],
+        strategy: 'fake',
+        seed: 'docs',
+        fakers: {
+          LICENSE_PLATE: ({ rng }) => `ZZ${rng.int(10, 99)} ZZZ`,
+          EMPLOYEE_ID: ({ index }) => `E000${index}`,
+        },
+      }).text,
+    ).toBe('Car ZZ35 ZZZ belongs to E0001.');
+    expect(
+      redact('Mail a@b.io and c@d.io', {
+        strategy: ({ type, index }) => `<${type.toLowerCase()}:${index}>`,
+      }).text,
+    ).toBe('Mail <email:1> and <email:2>');
+    expect(redact('Mail a@b.io', { tokenFormat: (type, n) => `{{${type}_${n}}}` }).text).toBe(
+      'Mail {{EMAIL_1}}',
+    );
+    expect(
+      redact('Card 4111 1111 1111 1111, mail a@b.io', {
+        strategy: { default: 'token', CREDIT_CARD: 'mask', EMAIL: 'fake' },
+        seed: 'docs',
+      }).text,
+    ).toBe('Card **** **** **** ****, mail ivy.ibarra@example.com');
   });
 
   it('conversations', () => {
