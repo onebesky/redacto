@@ -236,15 +236,15 @@ Dates are validated (no 30 February, no month 13). With the `fake` strategy a da
 
 Names are the hardest thing to find without a language model, and redacto does not pretend otherwise. The built-in `name` detector is rule-based:
 
-| Text                                  | Result                                                 |
-| ------------------------------------- | ------------------------------------------------------ |
-| `Dr. Chen`, `Mrs Okonkwo`             | found: a title precedes the name                       |
-| `Sarah Connor`, `John F. Kennedy`     | found: a common given name, then a surname             |
-| `Sarah` after `Sarah Connor` was seen | found: part of a name that is already known            |
-| `Priyanka`, `Regards, Tom`            | **missed**: a lone name with no cue                    |
-| `Xiuying Zhang`, `Oluwaseun Adebayo`  | **missed**: the given name is not in the built-in list |
-| `sarah connor`, `SARAH CONNOR`        | **missed**: not written in name case                   |
-| `Grace Period`, `Mark Down`           | possible false positive                                |
+| Text                                  | Result                                                                 |
+| ------------------------------------- | ---------------------------------------------------------------------- |
+| `Dr. Chen`, `Mrs Okonkwo`             | found: a title precedes the name                                       |
+| `Sarah Connor`, `John F. Kennedy`     | found: a common given name, then a surname                             |
+| `Sarah` after `Sarah Connor` was seen | found: part of a name that is already known                            |
+| `Priyanka`, `Regards, Tom`            | **missed**: a lone name with no cue                                    |
+| `Xiuying Zhang`, `Oluwaseun Adebayo`  | **missed**: the given name is not in the built-in list                 |
+| `sarah connor`, `SARAH CONNOR`        | **missed**: not written in name case                                   |
+| `Mark Down`, `Frank Discussion`       | **false positive**: a capitalised phrase that starts with a given name |
 
 Ways to close the gap, from most to least reliable:
 
