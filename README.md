@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" alt="redacto" width="284" height="80">
+  </picture>
+</p>
+
 # redacto
 
 [![CI](https://github.com/onebesky/redacto/actions/workflows/ci.yml/badge.svg)](https://github.com/onebesky/redacto/actions/workflows/ci.yml)
