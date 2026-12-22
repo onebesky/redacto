@@ -1,0 +1,96 @@
+{
+  "name": "redacto",
+  "version": "0.1.0",
+  "description": "Offline, reversible PII and secret redaction for LLM pipelines. Replace sensitive data with tokens or realistic fakes, then restore it in the model's output.",
+  "keywords": [
+    "pii",
+    "redaction",
+    "redact",
+    "anonymization",
+    "pseudonymization",
+    "de-identification",
+    "llm",
+    "privacy",
+    "gdpr",
+    "secrets",
+    "data-masking",
+    "ner"
+  ],
+  "license": "MIT",
+  "author": "redacto contributors",
+  "homepage": "https://github.com/onebesky/redacto#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onebesky/redacto.git"
+  },
+  "bugs": {
+    "url": "https://github.com/onebesky/redacto/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./node": {
+      "import": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "require": {
+        "types": "./dist/node.d.cts",
+        "default": "./dist/node.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "redacto": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup && npm --prefix packages/ner run build",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:package": "publint && npm --prefix packages/ner run check:package",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build && npm run check:package",
+    "prepublishOnly": "npm run check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "publint": "^0.3.25",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

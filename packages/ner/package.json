@@ -1,0 +1,65 @@
+{
+  "name": "redacto-ner",
+  "version": "0.1.0",
+  "description": "Find person names for redacto with a local named-entity model. Runs on your machine through Transformers.js; no text leaves it.",
+  "keywords": [
+    "redacto",
+    "ner",
+    "named-entity-recognition",
+    "pii",
+    "redaction",
+    "names",
+    "transformers.js",
+    "offline"
+  ],
+  "license": "MIT",
+  "author": "redacto contributors",
+  "homepage": "https://github.com/onebesky/redacto/tree/main/packages/ner#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onebesky/redacto.git",
+    "directory": "packages/ner"
+  },
+  "bugs": {
+    "url": "https://github.com/onebesky/redacto/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "check:package": "publint"
+  },
+  "peerDependencies": {
+    "@huggingface/transformers": ">=3.0.0",
+    "redacto": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@huggingface/transformers": {
+      "optional": true
+    }
+  }
+}

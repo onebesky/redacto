@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": false,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "paths": {
+      "redacto": ["./src/index.ts"],
+      "redacto/node": ["./src/node.ts"]
+    }
+  },
+  "include": [
+    "src",
+    "test",
+    "examples",
+    "packages/*/src",
+    "packages/*/test",
+    "packages/*/*.ts",
+    "*.ts"
+  ]
+}

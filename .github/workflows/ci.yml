@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run coverage
+      - run: npm run build
+      - run: npm run check:package
+      - name: Smoke-test the built package
+        run: |
+          echo 'Mail jane@acme.io' | node dist/bin.js redact --strategy label | grep -F 'Mail [EMAIL]'
+          node -e "const { redact } = require('./dist/index.cjs'); if (redact('a@b.io').text !== '[EMAIL_1]') process.exit(1)"
+          node --input-type=module -e "import { redact } from './dist/index.js'; if (redact('a@b.io').text !== '[EMAIL_1]') process.exit(1)"
+          node -e "if (typeof require('./packages/ner/dist/index.cjs').nerDetector !== 'function') process.exit(1)"
+          node --input-type=module -e "import { nerDetector } from './packages/ner/dist/index.js'; if (typeof nerDetector !== 'function') process.exit(1)"

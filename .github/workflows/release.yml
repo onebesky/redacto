@@ -1,0 +1,35 @@
+name: Release
+
+# Publishes to npm when a GitHub release is published.
+# Requires an NPM_TOKEN repository secret with publish rights.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write # npm provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - name: Check that the tag matches package.json
+        run: test "v$(node -p "require('./package.json').version")" = "${{ github.event.release.tag_name }}"
+      - name: Check that both packages have the same version
+        run: test "$(node -p "require('./package.json').version")" = "$(node -p "require('./packages/ner/package.json').version")"
+      - run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish redacto-ner
+        run: npm publish --provenance --access public
+        working-directory: packages/ner
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

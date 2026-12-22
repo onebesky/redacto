@@ -1,0 +1,39 @@
+name: Bug report
+description: Something is detected, replaced or restored incorrectly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please use made-up data. Replace any real personal data or credentials
+        with synthetic values of the same shape before posting.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: The smallest input and options that show the problem.
+      render: ts
+      placeholder: |
+        import { redact } from 'redacto';
+        redact('…', { /* options */ });
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: redacto and Node.js versions
+      placeholder: redacto 0.1.0, Node.js 22.11
+    validations:
+      required: true
