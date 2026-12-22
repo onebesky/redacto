@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0]
+
+Initial release.
+
+### Added
+
+- `redact`, `restore` and `detect` for strings, `redactObject` and `restoreObject` for JSON-like values.
+- Replacement strategies: `token`, `fake`, `label`, `mask`, custom functions, and a strategy per entity type.
+- Built-in detectors for email addresses, phone numbers, credit cards, IBANs, US SSNs, IP and MAC
+  addresses, URLs, secrets, person names and UUIDs.
+- Custom data through `terms`, `patterns`, `allow` and the `Detector` interface.
+- Sessions that keep replacements consistent across a conversation, including parts of known names.
+- Lenient restoring of reformatted tokens and partial fake names.
+- Streaming restore: `createRestoreStream`, `restoreIterable` and `createRestoreTransform`.
+- `redacto/node` with `redactFile` and `restoreFile`, and the `redacto` command-line tool.
+
+[Unreleased]: https://github.com/onebesky/redacto/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/onebesky/redacto/releases/tag/v0.1.0

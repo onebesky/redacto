@@ -1,0 +1,21 @@
+name: Feature or detector request
+description: Suggest a new detector, option or improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The use case, and where redacto falls short today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: For a detector, describe the format and include synthetic examples that should and should not match.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: For example a custom detector, `terms` or `patterns`.

@@ -1,0 +1,189 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { extname } from 'node:path';
+import { parseArgs } from 'node:util';
+import { RedactoError } from './errors.js';
+import { assertValidMap } from './map.js';
+import { redactJsonText, restoreJsonText, type FileFormat } from './node.js';
+import { createRedactor } from './redact.js';
+import { restore } from './restore.js';
+import type { BuiltinDetectorName, RedactionMap, RedactOptions, Strategy } from './types.js';
+
+declare const __REDACTO_VERSION__: string;
+
+const HELP = `redacto – offline, reversible redaction of sensitive data
+
+Usage
+  redacto redact  [file] [options]   Replace sensitive values
+  redacto restore [file] --map <f>   Put the original values back
+  redacto detect  [file] [options]   List what would be redacted, as JSON
+
+  Reads standard input when no file is given.
+
+Options
+  -o, --output <file>      Write the result to a file instead of standard output
+  -m, --map <file>         Map file. redact creates or extends it; restore reads it
+  -s, --strategy <name>    token (default), fake, label or mask
+      --seed <value>       Make fake values reproducible
+  -d, --detectors <list>   Comma-separated detectors to run instead of the defaults
+  -t, --term <TYPE=value>  A known sensitive value, e.g. PERSON="Jane Doe". Repeatable
+  -a, --allow <value>      A value that must never be redacted. Repeatable
+      --min-score <n>      Ignore matches below this confidence (0–1, default 0.5)
+      --format <name>      auto (default), text or json
+      --json               redact: print { text, map, entities } as JSON
+  -h, --help               Show this help
+  -v, --version            Show the version
+
+Examples
+  redacto redact notes.txt -m notes.map.json -o notes.redacted.txt
+  cat prompt.txt | redacto redact -s fake -m map.json | my-llm | redacto restore -m map.json
+`;
+
+/** The parts of the environment the CLI touches, injectable for tests. */
+export interface CliIo {
+  stdin: () => Promise<string>;
+  stdout: (text: string) => void;
+  stderr: (text: string) => void;
+}
+
+class UsageError extends Error {}
+
+function parse(argv: string[]) {
+  try {
+    return parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        output: { type: 'string', short: 'o' },
+        map: { type: 'string', short: 'm' },
+        strategy: { type: 'string', short: 's' },
+        seed: { type: 'string' },
+        detectors: { type: 'string', short: 'd' },
+        term: { type: 'string', short: 't', multiple: true },
+        allow: { type: 'string', short: 'a', multiple: true },
+        'min-score': { type: 'string' },
+        format: { type: 'string' },
+        json: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+        version: { type: 'boolean', short: 'v' },
+      },
+    });
+  } catch (error) {
+    throw new UsageError((error as Error).message);
+  }
+}
+
+type Flags = ReturnType<typeof parse>['values'];
+
+function redactOptions(flags: Flags): RedactOptions {
+  const options: RedactOptions = {};
+  if (flags.strategy !== undefined) options.strategy = flags.strategy as Strategy;
+  if (flags.seed !== undefined) options.seed = flags.seed;
+  if (flags.detectors !== undefined) {
+    options.detectors = flags.detectors
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean) as BuiltinDetectorName[];
+  }
+  if (flags['min-score'] !== undefined) options.minScore = Number(flags['min-score']);
+  if (flags.allow) options.allow = flags.allow;
+  if (flags.term) {
+    const terms: Record<string, string[]> = {};
+    for (const term of flags.term) {
+      const separator = term.indexOf('=');
+      if (separator < 1) throw new UsageError(`--term expects TYPE=value, got "${term}"`);
+      (terms[term.slice(0, separator)] ??= []).push(term.slice(separator + 1));
+    }
+    options.terms = terms;
+  }
+  return options;
+}
+
+function useJson(flags: Flags, file: string | undefined): boolean {
+  const format = (flags.format ?? 'auto') as FileFormat;
+  if (!['auto', 'text', 'json'].includes(format)) {
+    throw new UsageError(`--format must be auto, text or json, got "${format}"`);
+  }
+  if (format !== 'auto') return format === 'json';
+  return file !== undefined && extname(file).toLowerCase() === '.json';
+}
+
+async function readMap(path: string, optional: boolean): Promise<RedactionMap | undefined> {
+  let content: string;
+  try {
+    content = await readFile(path, 'utf8');
+  } catch (error) {
+    if (optional && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  let map: unknown;
+  try {
+    map = JSON.parse(content);
+  } catch {
+    throw new RedactoError('INVALID_MAP', `${path} is not valid JSON`);
+  }
+  assertValidMap(map);
+  return map;
+}
+
+/** Runs the CLI and resolves to the process exit code. */
+export async function run(argv: string[], io: CliIo): Promise<number> {
+  try {
+    const { values: flags, positionals } = parse(argv);
+    const [command, file, ...extra] = positionals;
+
+    if (flags.version) {
+      io.stdout(`${__REDACTO_VERSION__}\n`);
+      return 0;
+    }
+    if (flags.help || command === undefined || command === 'help') {
+      io.stdout(HELP);
+      return 0;
+    }
+    if (extra.length > 0) throw new UsageError('Expected at most one input file');
+
+    const input = file === undefined ? await io.stdin() : await readFile(file, 'utf8');
+    const emit = async (text: string): Promise<void> => {
+      if (flags.output !== undefined) await writeFile(flags.output, text, 'utf8');
+      else io.stdout(text);
+    };
+    const json = useJson(flags, file);
+
+    switch (command) {
+      case 'redact': {
+        const options = redactOptions(flags);
+        const map = flags.map === undefined ? undefined : await readMap(flags.map, true);
+        const result = json
+          ? redactJsonText(input, { ...options, map }, file)
+          : createRedactor(options).redact(input, { map });
+        if (flags.map !== undefined) {
+          // The map holds the original values: keep it readable by the owner only.
+          await writeFile(flags.map, `${JSON.stringify(result.map, null, 2)}\n`, { mode: 0o600 });
+        } else if (!flags.json && result.entities.some((entity) => entity.reversible)) {
+          io.stderr('redacto: no --map given, so this output cannot be restored later\n');
+        }
+        await emit(flags.json ? `${JSON.stringify(result, null, 2)}\n` : result.text);
+        return 0;
+      }
+      case 'restore': {
+        if (flags.map === undefined) throw new UsageError('restore needs --map <file>');
+        const map = (await readMap(flags.map, false))!;
+        await emit(json ? restoreJsonText(input, map, undefined, file) : restore(input, map));
+        return 0;
+      }
+      case 'detect': {
+        const entities = createRedactor(redactOptions(flags)).detect(input);
+        await emit(`${JSON.stringify(entities, null, 2)}\n`);
+        return 0;
+      }
+      default:
+        throw new UsageError(`Unknown command "${command}"`);
+    }
+  } catch (error) {
+    if (error instanceof UsageError) {
+      io.stderr(`redacto: ${error.message}\nRun "redacto --help" for usage.\n`);
+      return 2;
+    }
+    io.stderr(`redacto: ${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+}
