@@ -49,15 +49,15 @@ redacto redact notes.txt --ner -m notes.map.json
 
 ## Options
 
-| Option            | Default                  | Description                                                                                           |
-| ----------------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `model`           | `'Xenova/bert-base-NER'` | A model id on the Hugging Face hub, or a local folder. A token-classification model with ONNX weights |
-| `labels`          | `{ PER: 'PERSON' }`      | Which model labels to report, and as which entity type. Unlisted labels are ignored                   |
-| `minScore`        | `0.5`                    | Ignore entities the model is less sure about                                                          |
-| `pipelineOptions` |                          | Passed to the Transformers.js `pipeline()` call, e.g. `{ dtype: 'q8' }`                               |
-| `classifier`      |                          | Your own token classifier, in place of loading `model`                                                |
-| `maxChunkLength`  | `1000`                   | Longest piece of text, in characters, handed to the model at once                                     |
-| `name`            | `'ner'`                  | Detector name reported on entities                                                                    |
+| Option            | Default                  | Description                                                                                                 |
+| ----------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `model`           | `'Xenova/bert-base-NER'` | A model id on the Hugging Face hub, or a local folder. A token-classification model with ONNX weights       |
+| `labels`          | `{ PER: 'PERSON' }`      | Which model labels to report, and as which entity type. Unlisted labels are ignored                         |
+| `minScore`        | `0.5`                    | Ignore entities the model is less sure about                                                                |
+| `pipelineOptions` |                          | Passed to the Transformers.js `pipeline()` call. `dtype` defaults to `'q8'` (8-bit quantized, about 110 MB) |
+| `classifier`      |                          | Your own token classifier, in place of loading `model`                                                      |
+| `maxChunkLength`  | `1000`                   | Longest piece of text, in characters, handed to the model at once                                           |
+| `name`            | `'ner'`                  | Detector name reported on entities                                                                          |
 
 To report places and organisations as well:
 
@@ -67,7 +67,7 @@ nerDetector({ labels: { PER: 'PERSON', LOC: 'LOCATION', ORG: 'ORGANIZATION' } })
 
 ## Running fully offline
 
-By default the model is downloaded from the Hugging Face hub the first time it is used, then read from a local cache. Nothing but the model files is fetched, and your text is never uploaded. To avoid that download as well, fetch the model in advance and point the detector at the folder:
+By default the model (about 110 MB) is downloaded from the Hugging Face hub the first time it is used, then read from a local cache. Nothing but the model files is fetched, and your text is never uploaded. To avoid that download as well, fetch the model in advance and point the detector at the folder:
 
 ```ts
 nerDetector({
@@ -79,8 +79,9 @@ nerDetector({
 ## Limitations
 
 - **It makes mistakes.** A model is better at names than rules are, and still misses some and flags words that are not names. Names you already know should be passed to redacto as `terms`; that remains the most reliable source.
-- **The default model is English**, trained on news text. It is weaker on chat-style writing, lowercase names and other languages. Choose a model that fits your data.
-- **It is slow compared with rules**: tens of milliseconds per paragraph on a CPU.
+- **The default model is English**, trained on news text. It does not find names written in lowercase or all capitals, and it is weaker on chat-style writing and other languages. Choose a model that fits your data.
+- **It is slow compared with rules**: roughly 10 to 50 ms per paragraph on a CPU.
+- **Context matters.** A name that follows a long run of codes, hashes or other non-prose text is more likely to be missed.
 - **Results depend on the model version.** Pin the model, or keep a local copy, if you need stable output.
 - **Long texts are split** into pieces the model can read. A name cut by a split may be missed; splits prefer paragraph and sentence boundaries to make that rare.
 

@@ -277,8 +277,8 @@ A model has to be awaited, so it works with the async functions: `redactAsync`, 
 
 What to know before you use it:
 
-- **The model is downloaded once**, on first use, from the Hugging Face hub (about 110 MB for the default) and then cached. To stay fully offline, download it in advance and pass the folder: `nerDetector({ model: './models/bert-base-NER', pipelineOptions: { local_files_only: true } })`.
-- **It is much slower than rules.** Expect tens of milliseconds per paragraph on a CPU, against microseconds for the built-in detectors.
+- **The model is downloaded once**, on first use, from the Hugging Face hub (about 110 MB for the default, 8-bit quantized) and then cached. To stay fully offline, download it in advance and pass the folder: `nerDetector({ model: './models/bert-base-NER', pipelineOptions: { local_files_only: true } })`.
+- **It is much slower than rules.** Expect roughly 10 to 50 ms per paragraph on a CPU, against microseconds for the built-in detectors.
 - **It is not deterministic across model versions** and it makes mistakes of its own. It is better at names than rules are; it is not perfect. Known names passed as `terms` remain the most reliable source.
 - **The default model is English.** Pass another token-classification model with ONNX weights for other languages.
 - **By default only people are reported.** Places and organisations can be mapped too: `labels: { PER: 'PERSON', LOC: 'LOCATION', ORG: 'ORGANIZATION' }`.

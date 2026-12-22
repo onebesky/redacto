@@ -125,6 +125,30 @@ describe('nerDetector', () => {
     expect(entities[0]!.score).toBeCloseTo(0.85);
   });
 
+  it('keeps hyphenated and apostrophe names whole', async () => {
+    // Labels as the default model gives them.
+    const classifier: TokenClassifier = async () => [
+      { word: 'Z', entity: 'B-PER', score: 1 },
+      { word: '##o', entity: 'B-PER', score: 1 },
+      { word: '##ë', entity: 'B-PER', score: 1 },
+      { word: 'Müller', entity: 'I-PER', score: 1 },
+      { word: '-', entity: 'O', score: 1 },
+      { word: 'Schmidt', entity: 'B-PER', score: 1 },
+      { word: 'and', entity: 'O', score: 1 },
+      { word: 'O', entity: 'B-PER', score: 1 },
+      { word: "'", entity: 'O', score: 1 },
+      { word: 'Brien', entity: 'I-PER', score: 1 },
+      { word: '-', entity: 'O', score: 1 },
+      { word: 'Berlin', entity: 'B-LOC', score: 1 },
+    ];
+    const labels = { PER: 'PERSON', LOC: 'LOCATION' };
+    expect(await found("Zoë Müller-Schmidt and O'Brien - Berlin", { classifier, labels })).toEqual([
+      'PERSON:Zoë Müller-Schmidt',
+      "PERSON:O'Brien",
+      'LOCATION:Berlin',
+    ]);
+  });
+
   it('understands begin, inside, end and single labels', async () => {
     const classifier: TokenClassifier = async () => [
       { word: 'Ann', entity: 'S-PER', score: 1 },
@@ -225,16 +249,19 @@ describe('loading the model', () => {
     const model = fakeModel(PEOPLE);
     const pipeline = vi.fn(async () => model.classifier);
     vi.doMock('@huggingface/transformers', () => ({ pipeline }));
-    const ner = nerDetector({ pipelineOptions: { dtype: 'q8' }, name: 'model' });
+    const ner = nerDetector({ pipelineOptions: { local_files_only: true }, name: 'model' });
     expect(pipeline).not.toHaveBeenCalled();
     await ner.load();
     await Promise.all([ner.detect('Tom'), ner.detect('Priyanka'), ner.load()]);
     expect(pipeline).toHaveBeenCalledTimes(1);
-    expect(pipeline).toHaveBeenCalledWith('token-classification', DEFAULT_MODEL, { dtype: 'q8' });
+    expect(pipeline).toHaveBeenCalledWith('token-classification', DEFAULT_MODEL, {
+      dtype: 'q8',
+      local_files_only: true,
+    });
     expect(await ner.detect('Hi Tom')).toEqual([{ start: 3, end: 6, type: 'PERSON', score: 0.99 }]);
 
-    await nerDetector({ model: './local' }).load();
-    expect(pipeline).toHaveBeenLastCalledWith('token-classification', './local', {});
+    await nerDetector({ model: './local', pipelineOptions: { dtype: 'fp32' } }).load();
+    expect(pipeline).toHaveBeenLastCalledWith('token-classification', './local', { dtype: 'fp32' });
     vi.doUnmock('@huggingface/transformers');
   });
 

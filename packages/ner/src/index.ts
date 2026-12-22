@@ -49,7 +49,8 @@ export interface NerDetectorOptions {
   minScore?: number;
   /**
    * Options passed to the Transformers.js `pipeline()` call, for example
-   * `{ dtype: 'q8' }` or `{ local_files_only: true }`.
+   * `{ local_files_only: true }`. The 8-bit quantized weights (`dtype: 'q8'`)
+   * are used unless you set `dtype`; `'fp32'` loads the full-size ones.
    */
   pipelineOptions?: Readonly<Record<string, unknown>>;
   /**
@@ -171,12 +172,24 @@ export function alignTokens(
     }
   }
 
-  // Never report half a word: "Priy" alone would leave "anka" in the text.
+  // "Müller-Schmidt" and "O'Brien" are one name, however the model labels the mark.
+  const joined: Span[] = [];
   for (const span of spans) {
+    const previous = joined.at(-1);
+    if (previous?.tag === span.tag && /^['\u2019-]$/.test(text.slice(previous.end, span.start))) {
+      previous.end = span.end;
+      previous.scores.push(...span.scores);
+    } else {
+      joined.push(span);
+    }
+  }
+
+  // Never report half a word: "Priy" alone would leave "anka" in the text.
+  for (const span of joined) {
     while (isWordChar(text[span.start - 1]) && isWordChar(text[span.start])) span.start--;
     while (isWordChar(text[span.end]) && isWordChar(text[span.end - 1])) span.end++;
   }
-  return { spans, covered: cursor };
+  return { spans: joined, covered: cursor };
 }
 
 /** Splits `text` into pieces of at most `size` characters, at the best boundary available. */
@@ -273,6 +286,7 @@ export function nerDetector(options: NerDetectorOptions = {}): NerDetector {
         );
       }
       const pipe = await transformers.pipeline('token-classification', model, {
+        dtype: 'q8',
         ...options.pipelineOptions,
       });
       return pipe as TokenClassifier;
