@@ -21,6 +21,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- README: worked input and output examples, a guide to extending redacto, and a section on
+  licensing and dependencies. Expanded contributing guide. `npm run check:licenses` enforces a
+  license allowlist for dependencies.
 - The README states the limits of name detection up front and explains how to close the gap.
 
 ## [0.1.0]

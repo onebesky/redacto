@@ -21,8 +21,8 @@ jobs:
       matrix:
         node: [20, 22, 24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -33,6 +33,7 @@ jobs:
       - run: npm run coverage
       - run: npm run build
       - run: npm run check:package
+      - run: npm run check:licenses
       - name: Smoke-test the built package
         run: |
           echo 'Mail jane@acme.io' | node dist/bin.js redact --strategy label | grep -F 'Mail [EMAIL]'
