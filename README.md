@@ -48,6 +48,7 @@ restore(answer, map);
 - [Extending redacto](#extending-redacto)
 - [Conversations](#conversations)
 - [Restoring](#restoring)
+- [Redacting logs](#redacting-logs)
 - [Files and the command line](#files-and-the-command-line)
 - [API](#api)
 - [Accuracy and limitations](#accuracy-and-limitations)
@@ -146,7 +147,7 @@ restore('I refunded [PERSON_1] for [ORDER_ID_1].', map);
 
 ## Replacement strategies
 
-Choose how values are replaced with the `strategy` option. (The fake values shown in this README were generated with `seed: 'docs'`.)
+Choose how values are replaced with the `strategy` option. (The fake values shown in this README were generated with `seed: 'docs'`, the fingerprints with `hash: { key: 'example-key' }`.)
 
 | Strategy          | Output for the example above                                                | Reversible |
 | ----------------- | --------------------------------------------------------------------------- | ---------- |
@@ -154,6 +155,7 @@ Choose how values are replaced with the `strategy` option. (The fake values show
 | `fake`            | `Email Tobias Langley at ivy.ibarra@example.com or call +1 (647) 191-2124.` | yes        |
 | `label`           | `Email [PERSON] at [EMAIL] or call [PHONE].`                                | no         |
 | `mask`            | `Email ***** ****** at ********************** or call ** ***** ********.`   | no         |
+| `hash`            | `Email [PERSON:bd76e639] at [EMAIL:74b4a757] or call [PHONE:1c711b60].`     | no         |
 | a function        | whatever it returns                                                         | yes        |
 
 **`token`** is the safest choice for round trips. Models copy tokens verbatim, and a token cannot be confused with real text.
@@ -164,7 +166,7 @@ Choose how values are replaced with the `strategy` option. (The fake values show
 redact(text, { strategy: 'fake', seed: 'any-string' }); // same seed and input, same output
 ```
 
-**`label`** and **`mask`** are for one-way redaction, such as logs.
+**`label`**, **`mask`** and **`hash`** are for one-way redaction, such as logs. `hash` replaces a value by a keyed fingerprint that is the same for every occurrence, so values can still be correlated; see [Redacting logs](#redacting-logs).
 
 ```ts
 redact(text, { strategy: 'label', label: '[REDACTED]' });
@@ -542,6 +544,107 @@ for await (const chunk of restoreIterable(llmTextStream, map)) {
 
 There is also `createRestoreStream(map)` with `write(chunk)` / `end()` for manual control, and `createRestoreTransform(map)`, a web `TransformStream` for `readable.pipeThrough(...)`.
 
+## Redacting logs
+
+Logs collect personal data and secrets without anyone deciding they should: an email in an error message, a token in a request dump, a card number in a stack trace. `createLogRedactor` returns a function to put between your application and its log output.
+
+```ts
+import { createLogRedactor } from 'redacto';
+
+const redactLog = createLogRedactor({ hash: { key: process.env.LOG_HASH_KEY } }); // 'example-key' here
+
+redactLog('login failed for maria@corp.example from 203.0.113.42');
+// 'login failed for [EMAIL:824334b3] from [IP_ADDRESS:e35a73b6]'
+
+redactLog({
+  message: 'profile updated',
+  user: { email: 'maria@corp.example', password: 'hunter2', card: '4111 1111 1111 1111' },
+  headers: { authorization: 'Bearer abc.def.ghi' },
+  attempt: 3,
+});
+// {
+//   message: 'profile updated',
+//   user: { email: '[EMAIL:824334b3]', password: '[SECRET:0d9dabe3]', card: '[CREDIT_CARD:ce074df6]' },
+//   headers: { authorization: '[SECRET:b6353797]' },
+//   attempt: 3,
+// }
+```
+
+What makes it suited to logging:
+
+- **One-way, with nothing to store.** The default `hash` strategy replaces a value by a keyed fingerprint (HMAC-SHA-256, shortened). There is no map and no way back from the log to the value.
+- **Still searchable.** The same value gets the same fingerprint on every line, so you can follow one user through the logs, count distinct users or join two services' logs, without the logs holding the address.
+- **Field names count.** Values under properties such as `password`, `token`, `authorization`, `cookie` or `api_key` are redacted whole, whatever they contain. The built-in list is exported as `defaultLogKeys`; add your own with `keys`, for example `keys: { SECRET: ['pin'], PERSON: ['fullName'] }`. Names match regardless of case, `-` and `_`.
+- **It cannot break logging.** It never throws. `Error` objects (message, stack, cause) are redacted, circular references become `'[Circular]'`, and the input is not modified.
+- **It fails closed.** If redaction itself fails, the entry is replaced by `[REDACTION_FAILED]` and never written as it was. Pass `onError` to hear about it.
+- **Fast enough for hot paths.** Roughly 10 µs for a line with nothing to redact, 50 µs for a typical access-log line and 100 µs for a nested request object, measured on one laptop-class core.
+
+All [redact options](#redact-options) apply, so `terms`, `patterns`, `allow`, `detectors` and other strategies (`label`, `mask`) work here too. Timestamps are left alone because the `date` detector is opt-in.
+
+### The key
+
+|                                        | Without `hash.key` | With `hash.key`                |
+| -------------------------------------- | ------------------ | ------------------------------ |
+| Same value, same fingerprint           | within one process | everywhere the key is used     |
+| Survives a restart                     | no                 | yes                            |
+| Someone with the logs can test a guess | no                 | only if they also have the key |
+
+Treat the key like the data it protects and keep it out of the logs' reach. Phone numbers, card numbers and similar values come from a small space: anyone holding both the key and the logs can fingerprint every candidate and match them. Rotate the key to cut the link between old and new logs. Fingerprints are 8 hex digits by default, which is plenty for correlation; raise `hash.length` if you need to tell millions of values apart.
+
+### With a logging library
+
+The redactor is a plain function, so it fits any logger's hook for rewriting entries. Both of these were run against the libraries:
+
+```ts
+// pino
+import pino from 'pino';
+
+const logger = pino({
+  formatters: { log: (entry) => redactLog(entry) },
+  hooks: {
+    logMethod(args, method) {
+      method.apply(
+        this,
+        args.map((arg) => redactLog(arg)),
+      );
+    },
+  },
+});
+```
+
+```ts
+// winston
+import winston from 'winston';
+
+const redactFormat = winston.format((info) => Object.assign(info, redactLog({ ...info })));
+
+const logger = winston.createLogger({
+  format: winston.format.combine(redactFormat(), winston.format.json()),
+  transports: [new winston.transports.Console()],
+});
+```
+
+An entry may pass through the redactor twice, as in the pino setup above; the result is the same.
+
+### Log files and pipes
+
+For logs that already exist, or programs you cannot change, redact line by line. Lines that hold JSON are treated as structured entries, everything else as text, and memory use stays flat whatever the size:
+
+```sh
+my-app 2>&1 | redacto redact --stream >> app.log
+REDACTO_HASH_KEY=... redacto redact old.log --stream -o old.redacted.log
+```
+
+```ts
+import { createLogTransform } from 'redacto/node';
+
+child.stdout.pipe(createLogTransform({ hash: { key } })).pipe(logFile);
+```
+
+### What it does not do
+
+The limits in [Accuracy and limitations](#accuracy-and-limitations) apply to logs too. In particular, names in free text are only partly found; list field names that hold names under `keys`, and known names under `terms`. A model-based detector cannot be used here, because logging is synchronous. Redacting logs lowers the risk in them; it does not make them anonymous.
+
 ## Files and the command line
 
 The `redacto/node` entry point adds file helpers. JSON files are redacted value by value, so the result is still valid JSON.
@@ -585,6 +688,8 @@ redacto reads text. To redact PDF or Word documents, extract their text with a t
 | `redactAsync`, `detectAsync`, `redactObjectAsync` | The same as `redact`, `detect` and `redactObject`, returning promises. Required for async detectors such as `redacto-ner` |
 | `redactObject(value, options?)`                   | Redacts every string in a JSON-like value. Returns `{ value, map, entities }`                                             |
 | `restoreObject(value, map, options?)`             | Restores every string in a JSON-like value                                                                                |
+| `createLogRedactor(options?)`                     | Returns a fail-safe, one-way function for log messages and entries, with `.line(text)` for log lines                      |
+| `createLogTransform(options?)`                    | From `redacto/node`: a stream that redacts logs line by line                                                              |
 | `createRedactor(options?)`                        | Returns a reusable `{ detect, redact, redactObject, session }`, plus the async variants                                   |
 | `createRestoreStream(map, options?)`              | Returns `{ write(chunk), end() }` for chunked text                                                                        |
 | `restoreIterable(chunks, map, options?)`          | Async generator over restored chunks                                                                                      |
@@ -597,22 +702,24 @@ redacto reads text. To redact PDF or Word documents, extract their text with a t
 
 ### Redact options
 
-| Option               | Default            | Description                                                                    |
-| -------------------- | ------------------ | ------------------------------------------------------------------------------ |
-| `strategy`           | `'token'`          | `'token'`, `'fake'`, `'label'`, `'mask'`, a function, or one of these per type |
-| `detectors`          | `defaultDetectors` | Built-in names and/or `Detector` objects                                       |
-| `terms`              |                    | Known values by type: `{ PERSON: ['Jane Doe'] }`                               |
-| `caseSensitiveTerms` | `false`            | Match `terms` case-sensitively                                                 |
-| `patterns`           |                    | Regular expressions by type: `{ EMPLOYEE_ID: /EMP-\d{6}/ }`                    |
-| `allow`              |                    | Strings or regular expressions that are never redacted                         |
-| `minScore`           | `0.5`              | Ignore matches below this confidence                                           |
-| `propagateNames`     | `true`             | Also redact the parts of known person names                                    |
-| `seed`               | random             | Makes fakes and custom replacers reproducible                                  |
-| `map`                |                    | A map from an earlier call to extend                                           |
-| `tokenFormat`        | `[TYPE_n]`         | `(type, index) => string`                                                      |
-| `label`              | `[TYPE]`           | String or `(type) => string` for the `label` strategy                          |
-| `mask`               | `{ char: '*' }`    | `{ char, keepStart, keepEnd }` for the `mask` strategy                         |
-| `fakers`             |                    | Fake generators by type, overriding the built-in ones                          |
+| Option               | Default              | Description                                                                      |
+| -------------------- | -------------------- | -------------------------------------------------------------------------------- |
+| `strategy`           | `'token'`            | `'token'`, `'fake'`, `'label'`, `'mask'`, a function, or one of these per type   |
+| `detectors`          | `defaultDetectors`   | Built-in names and/or `Detector` objects                                         |
+| `terms`              |                      | Known values by type: `{ PERSON: ['Jane Doe'] }`                                 |
+| `caseSensitiveTerms` | `false`              | Match `terms` case-sensitively                                                   |
+| `patterns`           |                      | Regular expressions by type: `{ EMPLOYEE_ID: /EMP-\d{6}/ }`                      |
+| `allow`              |                      | Strings or regular expressions that are never redacted                           |
+| `minScore`           | `0.5`                | Ignore matches below this confidence                                             |
+| `propagateNames`     | `true`               | Also redact the parts of known person names                                      |
+| `seed`               | random               | Makes fakes and custom replacers reproducible                                    |
+| `map`                |                      | A map from an earlier call to extend                                             |
+| `tokenFormat`        | `[TYPE_n]`           | `(type, index) => string`                                                        |
+| `label`              | `[TYPE]`             | String or `(type) => string` for the `label` strategy                            |
+| `mask`               | `{ char: '*' }`      | `{ char, keepStart, keepEnd }` for the `mask` strategy                           |
+| `fakers`             |                      | Fake generators by type, overriding the built-in ones                            |
+| `hash`               | random key, 8 digits | `{ key, length, format, normalize }` for the `hash` strategy                     |
+| `keys`               |                      | Property names whose values are redacted whole by `redactObject`, by entity type |
 
 Entity types are `UPPER_SNAKE_CASE` strings. Invalid options throw a `RedactoError` with a `code`.
 
@@ -661,6 +768,7 @@ redacto runs in your process with no network access, costs nothing per call, giv
 
 ## Security notes
 
+- A `hash.key` lets its holder test guesses against hashed output. Store it as a secret, apart from the logs.
 - The map and the `entities` array hold the original values. Keep them out of logs and third-party services.
 - The default seed is random. A fixed `seed` makes output reproducible, which is useful in tests; it does not weaken the fakes, because they are never derived from the original values.
 - The built-in detectors are tested against adversarial input to make sure their running time stays linear in the length of the text.

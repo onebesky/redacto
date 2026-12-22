@@ -1,9 +1,17 @@
+import { createReadStream, createWriteStream } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
+import type { Readable, Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { extname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { RedactoError } from './errors.js';
 import { assertValidMap } from './map.js';
-import { redactJsonTextAsync, restoreJsonText, type FileFormat } from './node.js';
+import {
+  createLogTransform,
+  redactJsonTextAsync,
+  restoreJsonText,
+  type FileFormat,
+} from './node.js';
 import { createRedactor } from './redact.js';
 import { restore } from './restore.js';
 import { defaultDetectors } from './detectors/index.js';
@@ -29,7 +37,7 @@ Usage
 Options
   -o, --output <file>      Write the result to a file instead of standard output
   -m, --map <file>         Map file. redact creates or extends it; restore reads it
-  -s, --strategy <name>    token (default), fake, label or mask
+  -s, --strategy <name>    token (default), fake, label, mask or hash
       --seed <value>       Make fake values reproducible
   -d, --detectors <list>   Comma-separated detectors to run instead of the defaults
   -t, --term <TYPE=value>  A known sensitive value, e.g. PERSON="Jane Doe". Repeatable
@@ -39,6 +47,8 @@ Options
       --ner-model <id>     Model for --ner: a Hugging Face id or a local folder
       --format <name>      auto (default), text or json
       --json               redact: print { text, map, entities } as JSON
+      --stream             redact: work line by line, for logs of any size. One-way:
+                           uses the hash strategy unless -s is given, and no map
   -h, --help               Show this help
   -v, --version            Show the version
 
@@ -48,9 +58,14 @@ Notes
   local model (npm install redacto-ner @huggingface/transformers).
   Dates are only redacted with --detectors that include "date".
 
+  The hash strategy replaces a value by a fingerprint such as [EMAIL:3f9a2c1b],
+  the same for every occurrence. Set REDACTO_HASH_KEY to a secret to get the
+  same fingerprints on every run; without it they change from run to run.
+
 Examples
   redacto redact notes.txt -m notes.map.json -o notes.redacted.txt
   cat prompt.txt | redacto redact -s fake -m map.json | my-llm | redacto restore -m map.json
+  my-app 2>&1 | redacto redact --stream >> app.log
 `;
 
 /** The parts of the environment the CLI touches, injectable for tests. */
@@ -58,6 +73,11 @@ export interface CliIo {
   stdin: () => Promise<string>;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+  /** Streams for --stream. Default to the process's standard input and output. */
+  input?: Readable;
+  output?: Writable;
+  /** Environment variables. Defaults to those of the process. */
+  env?: Record<string, string | undefined>;
   /** Loads the optional redacto-ner package. Defaults to importing it. */
   loadNer?: () => Promise<NerModule>;
 }
@@ -87,6 +107,7 @@ function parse(argv: string[]) {
         'ner-model': { type: 'string' },
         format: { type: 'string' },
         json: { type: 'boolean' },
+        stream: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
       },
@@ -98,8 +119,10 @@ function parse(argv: string[]) {
 
 type Flags = ReturnType<typeof parse>['values'];
 
-function redactOptions(flags: Flags): RedactOptions {
+function redactOptions(flags: Flags, io: CliIo): RedactOptions {
   const options: RedactOptions = {};
+  const hashKey = (io.env ?? process.env).REDACTO_HASH_KEY;
+  if (hashKey) options.hash = { key: hashKey };
   if (flags.strategy !== undefined) options.strategy = flags.strategy as Strategy;
   if (flags.seed !== undefined) options.seed = flags.seed;
   if (flags.detectors !== undefined) {
@@ -184,6 +207,27 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
     }
     if (extra.length > 0) throw new UsageError('Expected at most one input file');
 
+    if (flags.stream) {
+      if (command !== 'redact') throw new UsageError('--stream works with redact only');
+      if (flags.map !== undefined || flags.json || flags.ner || flags['ner-model'] !== undefined) {
+        throw new UsageError('--stream cannot be combined with --map, --json or --ner');
+      }
+      const options = redactOptions(flags, io);
+      const transform = createLogTransform(
+        // Field names are only used for lines that hold JSON.
+        flags.format === 'text' ? { ...options, defaultKeys: false } : options,
+      );
+      await pipeline(
+        file === undefined ? (io.input ?? process.stdin) : createReadStream(file),
+        transform,
+        flags.output === undefined
+          ? (io.output ?? process.stdout)
+          : createWriteStream(flags.output),
+        { end: flags.output !== undefined || io.output !== undefined },
+      );
+      return 0;
+    }
+
     const input = file === undefined ? await io.stdin() : await readFile(file, 'utf8');
     const emit = async (text: string): Promise<void> => {
       if (flags.output !== undefined) await writeFile(flags.output, text, 'utf8');
@@ -193,7 +237,7 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
 
     switch (command) {
       case 'redact': {
-        const options = await withNer(redactOptions(flags), flags, io);
+        const options = await withNer(redactOptions(flags, io), flags, io);
         const map = flags.map === undefined ? undefined : await readMap(flags.map, true);
         const result = json
           ? await redactJsonTextAsync(input, { ...options, map }, file)
@@ -214,7 +258,7 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
         return 0;
       }
       case 'detect': {
-        const options = await withNer(redactOptions(flags), flags, io);
+        const options = await withNer(redactOptions(flags, io), flags, io);
         const entities = await createRedactor(options).detectAsync(input);
         await emit(`${JSON.stringify(entities, null, 2)}\n`);
         return 0;

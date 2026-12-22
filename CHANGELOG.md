@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Log redaction: `createLogRedactor` returns a fail-safe, one-way function for log messages and
+  structured entries, and `createLogTransform` (in `redacto/node`) redacts log streams line by line.
+- `hash` strategy: replaces a value by a keyed fingerprint such as `[EMAIL:824334b3]`, the same for
+  every occurrence. Configure it with the `hash` option.
+- `keys` option: property names whose values `redactObject` redacts whole.
+- CLI: `--stream` for line-by-line redaction of logs, `-s hash`, and `REDACTO_HASH_KEY`.
 - Async detectors: `redactAsync`, `detectAsync`, `redactObjectAsync` and the same methods on
   redactors and sessions accept detectors that return a promise or an async iterable. The
   synchronous functions reject them with an `ASYNC_REQUIRED` error.

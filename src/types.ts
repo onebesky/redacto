@@ -156,9 +156,12 @@ export type Replacer = (context: ReplaceContext) => string | undefined;
  * - `fake` – realistic, unique fake value (reversible)
  * - `label` – type label such as `[EMAIL]` (not reversible)
  * - `mask` – characters replaced by `*` (not reversible)
+ * - `hash` – a keyed fingerprint such as `[EMAIL:3f9a2c1b]`. The same value
+ *   always gets the same fingerprint, so occurrences can be correlated, for
+ *   example across log lines, without storing anything (not reversible)
  * - a function – your own replacement, e.g. backed by faker (reversible)
  */
-export type Strategy = 'token' | 'fake' | 'label' | 'mask' | Replacer;
+export type Strategy = 'token' | 'fake' | 'label' | 'mask' | 'hash' | Replacer;
 
 /** A strategy per entity type. `default` covers the types that are not listed. */
 export type StrategyByType = { default?: Strategy } & Record<string, Strategy | undefined>;
@@ -170,6 +173,28 @@ export interface MaskOptions {
   keepStart?: number;
   /** Number of trailing characters left readable. Defaults to `0`. */
   keepEnd?: number;
+}
+
+export interface HashOptions {
+  /**
+   * Secret key for the fingerprints. With the same key, a value gets the same
+   * fingerprint in every process and on every machine, so keep the key as
+   * safe as the data: whoever has it can test guesses against your output.
+   *
+   * Without a key, a random one is created per process: fingerprints are
+   * then consistent until the process exits and cannot be recomputed later.
+   */
+  key?: string;
+  /** Hex digits of the fingerprint to keep, 4 to 64. @default 8 */
+  length?: number;
+  /** Formats the replacement. @default (type, digest) => `[${type}:${digest}]` */
+  format?: (type: EntityType, digest: string) => string;
+  /**
+   * Prepares a value before it is fingerprinted, so that spellings you
+   * consider equal get the same fingerprint.
+   * @default emails are lowercased; other values are used as written
+   */
+  normalize?: (value: string, type: EntityType) => string;
 }
 
 export interface RedactOptions {
@@ -224,6 +249,16 @@ export interface RedactOptions {
   label?: string | ((type: EntityType) => string);
   /** Settings for the `mask` strategy. */
   mask?: MaskOptions;
+  /** Settings for the `hash` strategy. */
+  hash?: HashOptions;
+  /**
+   * Property names whose values are sensitive whatever they contain, by
+   * entity type. Used by `redactObject`: every string or number at or below
+   * such a property is redacted whole. Names match without regard to case,
+   * `-` and `_`, so `api_key` also covers `apiKey` and `API-KEY`.
+   * @example { SECRET: ['password', 'authorization'], EMAIL: ['email'] }
+   */
+  keys?: Record<string, readonly (string | RegExp)[]>;
   /** Fake-value generators by entity type. Override or extend the built-in ones. */
   fakers?: Record<string, Replacer>;
 }

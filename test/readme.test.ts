@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createLogRedactor,
   createRedactor,
   dateDetector,
   defaultDetectors,
@@ -223,6 +224,36 @@ Reach me at sarah.connor@example.com or +1 (415) 555-2671.`;
         seed: 'docs',
       }).text,
     ).toBe('Card **** **** **** ****, mail ivy.ibarra@example.com');
+  });
+
+  it('redacting logs', () => {
+    const redactLog = createLogRedactor({ hash: { key: 'example-key' } });
+    expect(redactLog('login failed for maria@corp.example from 203.0.113.42')).toBe(
+      'login failed for [EMAIL:824334b3] from [IP_ADDRESS:e35a73b6]',
+    );
+    expect(
+      redactLog({
+        message: 'profile updated',
+        user: { email: 'maria@corp.example', password: 'hunter2', card: '4111 1111 1111 1111' },
+        headers: { authorization: 'Bearer abc.def.ghi' },
+        attempt: 3,
+      }),
+    ).toEqual({
+      message: 'profile updated',
+      user: {
+        email: '[EMAIL:824334b3]',
+        password: '[SECRET:0d9dabe3]',
+        card: '[CREDIT_CARD:ce074df6]',
+      },
+      headers: { authorization: '[SECRET:b6353797]' },
+      attempt: 3,
+    });
+    expect(
+      redact('Email Sarah Connor at sarah.connor@skynet.io or call +1 (415) 555-2671.', {
+        strategy: 'hash',
+        hash: { key: 'example-key' },
+      }).text,
+    ).toBe('Email [PERSON:bd76e639] at [EMAIL:74b4a757] or call [PHONE:1c711b60].');
   });
 
   it('conversations', () => {

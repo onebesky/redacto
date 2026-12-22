@@ -1,6 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { Transform } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import { extname } from 'node:path';
 import { RedactoError } from './errors.js';
+import { createLogRedactor, type LogRedactorOptions } from './log.js';
 import { createRedactor } from './redact.js';
 import { restore, restoreObject } from './restore.js';
 import type {
@@ -121,4 +124,40 @@ export async function restoreFile(
     : restore(content, map, rest);
   if (output !== undefined) await writeFile(output, text, encoding);
   return text;
+}
+
+/**
+ * Creates a Node.js transform stream that redacts logs line by line, for
+ * example between an application and its log file. Lines holding JSON are
+ * redacted as structured data. Memory use does not grow with the input.
+ *
+ * @example
+ * app.stdout.pipe(createLogTransform()).pipe(fs.createWriteStream('app.log'));
+ */
+export function createLogTransform(options: LogRedactorOptions = {}): Transform {
+  const redactLog = createLogRedactor(options);
+  const decoder = new StringDecoder('utf8');
+  let pending = '';
+  const lines = (text: string, last: boolean): string => {
+    pending += text;
+    const parts = pending.split('\n');
+    pending = last ? '' : parts.pop()!;
+    return parts
+      .map((part, i) => {
+        const isLast = last && i === parts.length - 1;
+        if (isLast && part === '') return '';
+        const carriage = part.endsWith('\r') ? '\r' : '';
+        const line = carriage ? part.slice(0, -1) : part;
+        return redactLog.line(line) + carriage + (isLast ? '' : '\n');
+      })
+      .join('');
+  };
+  return new Transform({
+    transform(chunk: Buffer | string, _encoding, callback) {
+      callback(null, lines(typeof chunk === 'string' ? chunk : decoder.write(chunk), false));
+    },
+    flush(callback) {
+      callback(null, lines(decoder.end(), true));
+    },
+  });
 }
