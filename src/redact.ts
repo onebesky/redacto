@@ -3,7 +3,7 @@ import { isNamePart } from './data/names.js';
 import { patternDetectors, termsDetector } from './detectors/terms.js';
 import { RedactoError } from './errors.js';
 import { MapIndex } from './map.js';
-import { redactObjectWith } from './object.js';
+import { mapStrings, redactObjectWith } from './object.js';
 import { resolveOverlaps } from './overlap.js';
 import {
   canonicalToken,
@@ -16,6 +16,7 @@ import { createRng, randomSeed } from './rng.js';
 import { builtinFakers } from './strategies/fake.js';
 import { defaultLabel, defaultTokenFormat, maskValue } from './strategies/simple.js';
 import type {
+  AsyncDetector,
   DetectedEntity,
   Detector,
   DetectorMatch,
@@ -47,7 +48,7 @@ const FAKE_NAME_COLLISION = 'name/fake-collision';
 
 /** Options after validation, with defaults applied. */
 interface Config {
-  detectors: Detector[];
+  detectors: (Detector | AsyncDetector)[];
   strategyFor: (type: EntityType) => Strategy;
   isAllowed: (value: string) => boolean;
   minScore: number;
@@ -74,8 +75,8 @@ function assertStrategy(strategy: unknown, where: string): asserts strategy is S
   invalid(`${where} must be one of ${STRATEGY_NAMES.join(', ')} or a function`);
 }
 
-function resolveDetectors(options: RedactOptions): Detector[] {
-  const detectors: Detector[] = [];
+function resolveDetectors(options: RedactOptions): (Detector | AsyncDetector)[] {
+  const detectors: (Detector | AsyncDetector)[] = [];
   for (const entry of options.detectors ?? defaultDetectors) {
     if (typeof entry === 'string') {
       if (!Object.hasOwn(builtinDetectors, entry)) {
@@ -154,31 +155,91 @@ function resolveConfig(options: RedactOptions): Config {
   };
 }
 
+/** Turns the raw matches of one detector into entities, dropping unusable ones. */
+function collect(
+  config: Config,
+  detector: Detector | AsyncDetector,
+  matches: Iterable<DetectorMatch>,
+  text: string,
+  found: DetectedEntity[],
+): void {
+  for (const match of matches) {
+    const { start, end } = match;
+    const inBounds =
+      Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= text.length;
+    if (!inBounds || start >= end) continue;
+    const score = match.score ?? detector.score ?? DEFAULT_SCORE;
+    if (score < config.minScore) continue;
+    const value = text.slice(start, end);
+    if (config.isAllowed(value)) continue;
+    const type = match.type ?? detector.type;
+    found.push({ type, value, start, end, score, detector: match.detector ?? detector.name });
+  }
+}
+
+function detectorFailed(detector: { name: string }, cause: unknown): RedactoError {
+  if (cause instanceof RedactoError) return cause;
+  return new RedactoError('DETECTOR_FAILED', `Detector "${detector.name}" threw an error`, {
+    cause,
+  });
+}
+
+function assertText(text: unknown): asserts text is string {
+  if (typeof text !== 'string') {
+    throw new RedactoError('INVALID_INPUT', `Expected a string, got ${typeof text}`);
+  }
+}
+
 function runDetectors(config: Config, text: string): DetectedEntity[] {
+  assertText(text);
   const found: DetectedEntity[] = [];
   for (const detector of config.detectors) {
     let matches: DetectorMatch[];
     try {
+      const result: unknown = detector.detect(text);
+      if (isAsyncResult(result)) {
+        // Nobody will await it; make sure a rejection does not go unhandled.
+        if (result instanceof Promise) result.catch(() => undefined);
+        throw new RedactoError(
+          'ASYNC_REQUIRED',
+          `Detector "${detector.name}" is asynchronous. Use redactAsync, detectAsync or redactObjectAsync.`,
+        );
+      }
       // Materialise inside the try block so errors from generators are caught too.
-      matches = [...detector.detect(text)];
+      matches = [...(result as Iterable<DetectorMatch>)];
     } catch (cause) {
-      throw new RedactoError('DETECTOR_FAILED', `Detector "${detector.name}" threw an error`, {
-        cause,
-      });
+      throw detectorFailed(detector, cause);
     }
-    for (const match of matches) {
-      const { start, end } = match;
-      const inBounds =
-        Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= text.length;
-      if (!inBounds || start >= end) continue;
-      const score = match.score ?? detector.score ?? DEFAULT_SCORE;
-      if (score < config.minScore) continue;
-      const value = text.slice(start, end);
-      if (config.isAllowed(value)) continue;
-      const type = match.type ?? detector.type;
-      found.push({ type, value, start, end, score, detector: match.detector ?? detector.name });
-    }
+    collect(config, detector, matches, text, found);
   }
+  return resolveOverlaps(found);
+}
+
+function isAsyncResult(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  return (
+    typeof (value as PromiseLike<unknown>).then === 'function' ||
+    Symbol.asyncIterator in (value as object)
+  );
+}
+
+/** Like {@link runDetectors}, but also awaits asynchronous detectors. They run concurrently. */
+async function runDetectorsAsync(config: Config, text: string): Promise<DetectedEntity[]> {
+  assertText(text);
+  const results = await Promise.all(
+    config.detectors.map(async (detector) => {
+      try {
+        const result = await detector.detect(text);
+        const matches: DetectorMatch[] = [];
+        for await (const match of result) matches.push(match);
+        return matches;
+      } catch (cause) {
+        throw detectorFailed(detector, cause);
+      }
+    }),
+  );
+  const found: DetectedEntity[] = [];
+  results.forEach((matches, i) => collect(config, config.detectors[i]!, matches, text, found));
   return resolveOverlaps(found);
 }
 
@@ -193,8 +254,12 @@ const nameParts = (name: string): string[] => name.split(/\s+/);
  *   for someone and a real Olivia shows up later, she needs a replacement of
  *   her own, or restoring would turn her into the wrong person.
  */
-function findEntities(config: Config, text: string, index?: MapIndex): DetectedEntity[] {
-  const found = runDetectors(config, text);
+function findEntities(
+  config: Config,
+  text: string,
+  index?: MapIndex,
+  found: DetectedEntity[] = runDetectors(config, text),
+): DetectedEntity[] {
   const extra: DetectedEntity[] = [];
   const person = (start: number, end: number, score: number, detector: string): void => {
     extra.push({ type: 'PERSON', value: text.slice(start, end), start, end, score, detector });
@@ -264,14 +329,17 @@ function uniqueReplacement(
   );
 }
 
+/**
+ * Redacts `text`, recording replacements in `index`. `detected` is the raw
+ * detector output when it was obtained beforehand, as the async path does.
+ */
 function redactText(
   config: Config,
   text: string,
   index: MapIndex,
+  detected?: DetectedEntity[],
 ): { text: string; entities: RedactedEntity[] } {
-  if (typeof text !== 'string') {
-    throw new RedactoError('INVALID_INPUT', `Expected a string to redact, got ${typeof text}`);
-  }
+  assertText(text);
   index.noteText(text);
   const entities: RedactedEntity[] = [];
   const pieces: string[] = [];
@@ -360,7 +428,7 @@ function redactText(
       !(isWordChar(text, start, true) && isWordChar(replacement, 0)) &&
       !(isWordChar(text, end) && isWordChar(replacement, replacement.length, true));
 
-  const found = findEntities(config, text, index).filter(
+  const found = findEntities(config, text, index, detected).filter(
     // Text that was redacted before (e.g. chat history) is left alone, unless it
     // is a lone word that is more likely a real name than an earlier fake.
     (entity) => entity.detector === FAKE_NAME_COLLISION || !index.hasReplacement(entity.value),
@@ -408,24 +476,47 @@ function redactText(
 export function createRedactor(options: RedactOptions = {}): Redactor {
   const config = resolveConfig(options);
 
-  const run = (text: string, index: MapIndex): RedactResult => {
-    const result = redactText(config, text, index);
+  const run = (text: string, index: MapIndex, detected?: DetectedEntity[]): RedactResult => {
+    const result = redactText(config, text, index, detected);
     return { ...result, map: index.toMap() };
+  };
+  const runObject = <T>(value: T, index: MapIndex): RedactObjectResult<T> => {
+    const result = redactObjectWith(value, (text) => redactText(config, text, index));
+    return { ...result, map: index.toMap() };
+  };
+  // Detection is awaited first, for every string. Replacing then happens in
+  // one synchronous step, so concurrent calls cannot interleave in the map.
+  const runAsync = async (text: string, index: () => MapIndex): Promise<RedactResult> =>
+    run(text, index(), await runDetectorsAsync(config, text));
+  const runObjectAsync = async <T>(
+    value: T,
+    index: () => MapIndex,
+  ): Promise<RedactObjectResult<T>> => {
+    const texts: string[] = [];
+    mapStrings(value, (text) => {
+      texts.push(text);
+      return text;
+    });
+    const detected: DetectedEntity[][] = [];
+    for (const text of texts) detected.push(await runDetectorsAsync(config, text));
+    const target = index();
+    let next = 0;
+    const result = redactObjectWith(value, (text) =>
+      redactText(config, text, target, detected[next++]),
+    );
+    return { ...result, map: target.toMap() };
   };
 
   const redactor: Redactor = {
-    detect: (text) => {
-      if (typeof text !== 'string') {
-        throw new RedactoError('INVALID_INPUT', `Expected a string, got ${typeof text}`);
-      }
-      return findEntities(config, text);
-    },
+    detect: (text) => findEntities(config, text),
+    detectAsync: async (text) =>
+      findEntities(config, text, undefined, await runDetectorsAsync(config, text)),
     redact: (text, call: RedactCallOptions = {}) => run(text, new MapIndex(call.map)),
-    redactObject: (value, call: RedactCallOptions = {}) => {
-      const index = new MapIndex(call.map);
-      const result = redactObjectWith(value, (text) => redactText(config, text, index));
-      return { ...result, map: index.toMap() };
-    },
+    redactAsync: (text, call: RedactCallOptions = {}) =>
+      runAsync(text, () => new MapIndex(call.map)),
+    redactObject: (value, call: RedactCallOptions = {}) => runObject(value, new MapIndex(call.map)),
+    redactObjectAsync: (value, call: RedactCallOptions = {}) =>
+      runObjectAsync(value, () => new MapIndex(call.map)),
     session: (initial?: RedactionMap): Session => {
       const index = new MapIndex(initial);
       return {
@@ -433,10 +524,9 @@ export function createRedactor(options: RedactOptions = {}): Redactor {
           return index.toMap();
         },
         redact: (text) => run(text, index),
-        redactObject: (value) => {
-          const result = redactObjectWith(value, (text) => redactText(config, text, index));
-          return { ...result, map: index.toMap() };
-        },
+        redactAsync: (text) => runAsync(text, () => index),
+        redactObject: (value) => runObject(value, index),
+        redactObjectAsync: (value) => runObjectAsync(value, () => index),
         restore: (text, restoreOptions) => restore(text, index.toMap(), restoreOptions),
         restoreObject: (value, restoreOptions) =>
           restoreObject(value, index.toMap(), restoreOptions),
@@ -476,4 +566,36 @@ export function redactObject<T>(
 ): RedactObjectResult<T> {
   const { map, ...rest } = options;
   return createRedactor(rest).redactObject(value, { map });
+}
+
+/**
+ * Like {@link redact}, for configurations with asynchronous detectors, such
+ * as one backed by a local model. Synchronous detectors work here too.
+ *
+ * @example
+ * const { text, map } = await redactAsync(input, { detectors: [...defaultDetectors, ner] });
+ */
+export async function redactAsync(
+  text: string,
+  options: RedactOptions & RedactCallOptions = {},
+): Promise<RedactResult> {
+  const { map, ...rest } = options;
+  return createRedactor(rest).redactAsync(text, { map });
+}
+
+/** Like {@link detect}, for configurations with asynchronous detectors. */
+export async function detectAsync(
+  text: string,
+  options: RedactOptions = {},
+): Promise<DetectedEntity[]> {
+  return createRedactor(options).detectAsync(text);
+}
+
+/** Like {@link redactObject}, for configurations with asynchronous detectors. */
+export async function redactObjectAsync<T>(
+  value: T,
+  options: RedactOptions & RedactCallOptions = {},
+): Promise<RedactObjectResult<T>> {
+  const { map, ...rest } = options;
+  return createRedactor(rest).redactObjectAsync(value, { map });
 }

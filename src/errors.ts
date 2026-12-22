@@ -1,5 +1,10 @@
 export type RedactoErrorCode =
-  'INVALID_OPTIONS' | 'INVALID_MAP' | 'INVALID_INPUT' | 'DETECTOR_FAILED' | 'REPLACEMENT_FAILED';
+  | 'INVALID_OPTIONS'
+  | 'INVALID_MAP'
+  | 'INVALID_INPUT'
+  | 'DETECTOR_FAILED'
+  | 'ASYNC_REQUIRED'
+  | 'REPLACEMENT_FAILED';
 
 /** Every error thrown by redacto is an instance of this class. */
 export class RedactoError extends Error {

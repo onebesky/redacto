@@ -3,10 +3,17 @@ import { extname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { RedactoError } from './errors.js';
 import { assertValidMap } from './map.js';
-import { redactJsonText, restoreJsonText, type FileFormat } from './node.js';
+import { redactJsonTextAsync, restoreJsonText, type FileFormat } from './node.js';
 import { createRedactor } from './redact.js';
 import { restore } from './restore.js';
-import type { BuiltinDetectorName, RedactionMap, RedactOptions, Strategy } from './types.js';
+import { defaultDetectors } from './detectors/index.js';
+import type {
+  AsyncDetector,
+  BuiltinDetectorName,
+  RedactionMap,
+  RedactOptions,
+  Strategy,
+} from './types.js';
 
 declare const __REDACTO_VERSION__: string;
 
@@ -28,6 +35,8 @@ Options
   -t, --term <TYPE=value>  A known sensitive value, e.g. PERSON="Jane Doe". Repeatable
   -a, --allow <value>      A value that must never be redacted. Repeatable
       --min-score <n>      Ignore matches below this confidence (0–1, default 0.5)
+      --ner                Also find names with a local model (needs redacto-ner)
+      --ner-model <id>     Model for --ner: a Hugging Face id or a local folder
       --format <name>      auto (default), text or json
       --json               redact: print { text, map, entities } as JSON
   -h, --help               Show this help
@@ -35,8 +44,9 @@ Options
 
 Notes
   Person names are found by simple rules and many are missed. Pass the names
-  you know with --term PERSON="Jane Doe". Dates are only redacted with
-  --detectors that include "date".
+  you know with --term PERSON="Jane Doe", or add --ner to find names with a
+  local model (npm install redacto-ner @huggingface/transformers).
+  Dates are only redacted with --detectors that include "date".
 
 Examples
   redacto redact notes.txt -m notes.map.json -o notes.redacted.txt
@@ -48,6 +58,13 @@ export interface CliIo {
   stdin: () => Promise<string>;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+  /** Loads the optional redacto-ner package. Defaults to importing it. */
+  loadNer?: () => Promise<NerModule>;
+}
+
+/** The part of redacto-ner that the CLI uses. */
+export interface NerModule {
+  nerDetector: (options?: { model?: string }) => AsyncDetector;
 }
 
 class UsageError extends Error {}
@@ -66,6 +83,8 @@ function parse(argv: string[]) {
         term: { type: 'string', short: 't', multiple: true },
         allow: { type: 'string', short: 'a', multiple: true },
         'min-score': { type: 'string' },
+        ner: { type: 'boolean' },
+        'ner-model': { type: 'string' },
         format: { type: 'string' },
         json: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
@@ -101,6 +120,25 @@ function redactOptions(flags: Flags): RedactOptions {
     options.terms = terms;
   }
   return options;
+}
+
+const NER_PACKAGE = 'redacto-ner';
+
+async function withNer(options: RedactOptions, flags: Flags, io: CliIo): Promise<RedactOptions> {
+  if (!flags.ner && flags['ner-model'] === undefined) return options;
+  let ner: NerModule;
+  try {
+    ner = await (io.loadNer ?? (() => import(NER_PACKAGE) as Promise<NerModule>))();
+  } catch (cause) {
+    throw new RedactoError(
+      'INVALID_OPTIONS',
+      '--ner needs the redacto-ner package: npm install redacto-ner @huggingface/transformers',
+      { cause },
+    );
+  }
+  const model = flags['ner-model'];
+  const detector = ner.nerDetector(model === undefined ? {} : { model });
+  return { ...options, detectors: [...(options.detectors ?? defaultDetectors), detector] };
 }
 
 function useJson(flags: Flags, file: string | undefined): boolean {
@@ -155,11 +193,11 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
 
     switch (command) {
       case 'redact': {
-        const options = redactOptions(flags);
+        const options = await withNer(redactOptions(flags), flags, io);
         const map = flags.map === undefined ? undefined : await readMap(flags.map, true);
         const result = json
-          ? redactJsonText(input, { ...options, map }, file)
-          : createRedactor(options).redact(input, { map });
+          ? await redactJsonTextAsync(input, { ...options, map }, file)
+          : await createRedactor(options).redactAsync(input, { map });
         if (flags.map !== undefined) {
           // The map holds the original values: keep it readable by the owner only.
           await writeFile(flags.map, `${JSON.stringify(result.map, null, 2)}\n`, { mode: 0o600 });
@@ -176,7 +214,8 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
         return 0;
       }
       case 'detect': {
-        const entities = createRedactor(redactOptions(flags)).detect(input);
+        const options = await withNer(redactOptions(flags), flags, io);
+        const entities = await createRedactor(options).detectAsync(input);
         await emit(`${JSON.stringify(entities, null, 2)}\n`);
         return 0;
       }

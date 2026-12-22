@@ -23,6 +23,13 @@ jobs:
       - run: npm ci
       - name: Check that the tag matches package.json
         run: test "v$(node -p "require('./package.json').version")" = "${{ github.event.release.tag_name }}"
+      - name: Check that both packages have the same version
+        run: test "$(node -p "require('./package.json').version")" = "$(node -p "require('./packages/ner/package.json').version")"
       - run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish redacto-ner
+        run: npm publish --provenance --access public
+        working-directory: packages/ner
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

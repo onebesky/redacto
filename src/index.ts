@@ -1,4 +1,12 @@
-export { createRedactor, detect, redact, redactObject } from './redact.js';
+export {
+  createRedactor,
+  detect,
+  detectAsync,
+  redact,
+  redactAsync,
+  redactObject,
+  redactObjectAsync,
+} from './redact.js';
 export {
   createRestoreStream,
   createRestoreTransform,
@@ -18,6 +26,7 @@ export { builtinFakers } from './strategies/fake.js';
 export { RedactoError } from './errors.js';
 export type { RedactoErrorCode } from './errors.js';
 export type {
+  AsyncDetector,
   BuiltinDetectorName,
   BuiltinEntityType,
   DetectedEntity,

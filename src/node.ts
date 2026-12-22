@@ -62,6 +62,17 @@ export function redactJsonText(
 }
 
 /** Restores JSON text value by value, preserving its indentation. */
+/** Like {@link redactJsonText}, also running asynchronous detectors. */
+export async function redactJsonTextAsync(
+  content: string,
+  options: RedactOptions & RedactCallOptions = {},
+  path = 'input',
+): Promise<RedactFileResult> {
+  const { map, ...rest } = options;
+  const result = await createRedactor(rest).redactObjectAsync(parseJson(content, path), { map });
+  return { text: stringifyLike(content, result.value), map: result.map, entities: result.entities };
+}
+
 export function restoreJsonText(
   content: string,
   map: RedactionMap,
@@ -89,12 +100,10 @@ export async function redactFile(
 ): Promise<RedactFileResult> {
   const { format, encoding = 'utf8', output, map, ...rest } = options;
   const content = await readFile(path, encoding);
-  let result: RedactFileResult;
-  if (isJson(path, format)) {
-    result = redactJsonText(content, { ...rest, map }, path);
-  } else {
-    result = createRedactor(rest).redact(content, { map });
-  }
+  // The async path runs every kind of detector, including model-backed ones.
+  const result = isJson(path, format)
+    ? await redactJsonTextAsync(content, { ...rest, map }, path)
+    : await createRedactor(rest).redactAsync(content, { map });
   if (output !== undefined) await writeFile(output, result.text, encoding);
   return result;
 }

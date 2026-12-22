@@ -60,6 +60,18 @@ export interface Detector {
   detect(text: string): Iterable<DetectorMatch>;
 }
 
+/**
+ * A detector that needs to wait for something, such as a model. It works
+ * with `redactAsync`, `detectAsync` and `redactObjectAsync`; the synchronous
+ * functions reject it with an `ASYNC_REQUIRED` error.
+ */
+export interface AsyncDetector {
+  readonly name: string;
+  readonly type: EntityType;
+  readonly score?: number;
+  detect(text: string): Promise<Iterable<DetectorMatch>> | AsyncIterable<DetectorMatch>;
+}
+
 /** A piece of sensitive data found in the input. */
 export interface DetectedEntity {
   type: EntityType;
@@ -175,7 +187,7 @@ export interface RedactOptions {
    *
    * Replaces the default set; spread `defaultDetectors` to extend it.
    */
-  detectors?: readonly (BuiltinDetectorName | Detector)[];
+  detectors?: readonly (BuiltinDetectorName | Detector | AsyncDetector)[];
   /**
    * Known sensitive values by entity type. Matched literally, whole-word,
    * and with the highest confidence.
@@ -273,10 +285,16 @@ export interface RestoreStream {
 export interface Redactor {
   /** Finds sensitive values without replacing them. */
   detect(text: string): DetectedEntity[];
+  /** Like `detect`, also running asynchronous detectors. */
+  detectAsync(text: string): Promise<DetectedEntity[]>;
   /** Redacts a string. */
   redact(text: string, options?: RedactCallOptions): RedactResult;
+  /** Like `redact`, also running asynchronous detectors. */
+  redactAsync(text: string, options?: RedactCallOptions): Promise<RedactResult>;
   /** Redacts every string inside a JSON-like value, sharing one map. */
   redactObject<T>(value: T, options?: RedactCallOptions): RedactObjectResult<T>;
+  /** Like `redactObject`, also running asynchronous detectors. */
+  redactObjectAsync<T>(value: T, options?: RedactCallOptions): Promise<RedactObjectResult<T>>;
   /** Starts a stateful session that accumulates a single map across calls. */
   session(map?: RedactionMap): Session;
 }
@@ -286,7 +304,9 @@ export interface Session {
   /** A snapshot of everything redacted in this session so far. */
   readonly map: RedactionMap;
   redact(text: string): RedactResult;
+  redactAsync(text: string): Promise<RedactResult>;
   redactObject<T>(value: T): RedactObjectResult<T>;
+  redactObjectAsync<T>(value: T): Promise<RedactObjectResult<T>>;
   restore(text: string, options?: RestoreOptions): string;
   restoreObject<T>(value: T, options?: RestoreOptions): T;
   restoreStream(options?: RestoreOptions): RestoreStream;

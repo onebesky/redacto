@@ -5,9 +5,11 @@ import {
   defaultDetectors,
   detect,
   redact,
+  redactAsync,
   redactObject,
   restore,
   restoreObject,
+  type AsyncDetector,
 } from '../src/index.js';
 
 /** Keeps the outputs shown in README.md true. */
@@ -90,6 +92,25 @@ describe('README examples', () => {
     expect(found('sarah connor, SARAH CONNOR')).toEqual([]);
     expect(redact('From: Priyanka\nHi', { patterns: { PERSON: /(?<=^From: ).+$/m } }).text).toBe(
       'From: [PERSON_1]\nHi',
+    );
+  });
+
+  it('async detectors', async () => {
+    const custom: AsyncDetector = {
+      name: 'my-model',
+      type: 'PERSON',
+      detect: async (text) =>
+        [...text.matchAll(/Priyanka|Tom/g)].map((match) => ({
+          start: match.index,
+          end: match.index + match[0].length,
+        })),
+    };
+    const options = { detectors: [...defaultDetectors, custom] };
+    expect((await redactAsync('Thanks, Priyanka. Regards, Tom', options)).text).toBe(
+      'Thanks, [PERSON_1]. Regards, [PERSON_2]',
+    );
+    expect(() => redact('Tom', options)).toThrow(
+      expect.objectContaining({ code: 'ASYNC_REQUIRED' }),
     );
   });
 

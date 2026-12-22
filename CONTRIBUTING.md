@@ -23,7 +23,7 @@ Useful scripts:
 | `npm run lint`       | Lints with ESLint                                    |
 | `npm run typecheck`  | Type-checks sources, tests and examples              |
 | `npm run format`     | Formats everything with Prettier                     |
-| `npm run build`      | Builds `dist/`                                       |
+| `npm run build`      | Builds `dist/` for the core and for `packages/ner`   |
 | `npm run check`      | Everything CI runs, in one command                   |
 
 The examples run straight from source: `npx tsx examples/basic.ts`.
@@ -73,3 +73,12 @@ Test data must be synthetic. Never commit real personal data or working credenti
 For a missed or wrong detection, include the smallest text that shows it, with any real data replaced by made-up values of the same shape, and the options you used.
 
 Security issues should not go in public issues. See [SECURITY.md](./SECURITY.md).
+
+## Repository layout
+
+- `src/`, `test/`: the `redacto` core. It has no runtime dependencies; please keep it that way.
+- `packages/ner/`: the optional `redacto-ner` package. Anything that needs a model or another
+  heavy dependency belongs in a package of its own like this one, never in the core.
+
+The tests of `packages/ner` run with the root test suite against a stand-in classifier, so no
+model is downloaded.

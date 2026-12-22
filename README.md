@@ -25,7 +25,7 @@ restore(answer, map);
 ```
 
 > [!WARNING]
-> **Person names are only partly detected.** redacto finds names by rules: after a title (`Dr. Chen`), or a common given name followed by a surname (`Sarah Connor`). It misses lone first names, lowercase names, and names it has no cue for. In `Thanks, john. Regards, Priyanka` nothing is redacted. If names matter to you, pass the ones you know through [`terms`](#your-own-sensitive-data) and read [Accuracy and limitations](#accuracy-and-limitations) before relying on the defaults.
+> **Person names are only partly detected.** redacto finds names by rules: after a title (`Dr. Chen`), or a common given name followed by a surname (`Sarah Connor`). It misses lone first names, lowercase names, and names it has no cue for. In `Thanks, john. Regards, Priyanka` nothing is redacted. If names matter to you, pass the ones you know through [`terms`](#your-own-sensitive-data), add the optional [local model](#finding-names-with-a-local-model), and read [Accuracy and limitations](#accuracy-and-limitations) before relying on the defaults.
 
 ## Contents
 
@@ -36,6 +36,7 @@ restore(answer, map);
 - [Your own sensitive data](#your-own-sensitive-data)
 - [Dates](#dates)
 - [Names](#names)
+- [Finding names with a local model](#finding-names-with-a-local-model)
 - [Conversations](#conversations)
 - [Restoring](#restoring)
 - [Files and the command line](#files-and-the-command-line)
@@ -45,7 +46,7 @@ restore(answer, map);
 
 ## Why
 
-Sending customer data to a hosted model is often a compliance problem, and cloud redaction services such as Amazon Comprehend solve it by sending the same data to yet another service. redacto does the detection locally, so the sensitive values never leave your machine, and it keeps a map so the response can be restored in code.
+Sending customer data to a hosted model is often a compliance problem, and a cloud redaction service solves it by sending the same data to yet another service. redacto does the detection locally, so the sensitive values never leave your machine, and it keeps a map so the response can be restored in code.
 
 - **Offline and deterministic.** Pattern matching with checksum validation (Luhn, IBAN mod 97), not a model. The same input gives the same detections every time.
 - **Reversible.** Every replacement is recorded in a plain JSON map. The same value always gets the same replacement, so the model can still tell who is who.
@@ -249,10 +250,40 @@ Names are the hardest thing to find without a language model, and redacto does n
 Ways to close the gap, from most to least reliable:
 
 1. **Supply the names you know.** In most applications the names in a prompt come from your own records: the customer, the account owner, the people on a ticket. Pass them as `terms: { PERSON: [...] }`. They are matched exactly and with full confidence, and lists of tens of thousands are fast.
-2. **Run a named-entity model and pass its findings as `terms`.** redacto has no model built in. If you run one yourself, such as a local NER model, feed the names it finds into `terms` for that text. Everything else (consistent replacements, the map, restoring) works unchanged.
+2. **Add the local model.** The optional [`redacto-ner`](#finding-names-with-a-local-model) package finds names with a named-entity model that runs on your machine.
 3. **Add patterns** for the places names appear in your data, for example `patterns: { PERSON: /(?<=^From: ).+$/m }`.
 
-Detectors are synchronous, so a model cannot be called from inside one; step 2 is the supported way to combine redacto with a model today.
+## Finding names with a local model
+
+The core of redacto contains no model. The separate `redacto-ner` package adds a detector backed by a named-entity recognition model that runs locally through [Transformers.js](https://huggingface.co/docs/transformers.js). The text still never leaves your machine.
+
+```sh
+npm install redacto-ner @huggingface/transformers
+```
+
+```ts
+import { defaultDetectors, redactAsync } from 'redacto';
+import { nerDetector } from 'redacto-ner';
+
+const ner = nerDetector();
+
+const { text, map } = await redactAsync('Thanks, Priyanka. Regards, Tom', {
+  detectors: [...defaultDetectors, ner],
+});
+// 'Thanks, [PERSON_1]. Regards, [PERSON_2]'
+```
+
+A model has to be awaited, so it works with the async functions: `redactAsync`, `detectAsync`, `redactObjectAsync`, and the same methods on a redactor or session. They accept every option of their synchronous counterparts and return the same results. The synchronous functions refuse an async detector with an `ASYNC_REQUIRED` error, so a model is never skipped silently.
+
+What to know before you use it:
+
+- **The model is downloaded once**, on first use, from the Hugging Face hub (about 110 MB for the default) and then cached. To stay fully offline, download it in advance and pass the folder: `nerDetector({ model: './models/bert-base-NER', pipelineOptions: { local_files_only: true } })`.
+- **It is much slower than rules.** Expect tens of milliseconds per paragraph on a CPU, against microseconds for the built-in detectors.
+- **It is not deterministic across model versions** and it makes mistakes of its own. It is better at names than rules are; it is not perfect. Known names passed as `terms` remain the most reliable source.
+- **The default model is English.** Pass another token-classification model with ONNX weights for other languages.
+- **By default only people are reported.** Places and organisations can be mapped too: `labels: { PER: 'PERSON', LOC: 'LOCATION', ORG: 'ORGANIZATION' }`.
+
+See the [`redacto-ner` README](packages/ner/README.md) for all options. Any model, service or library can be plugged in the same way: an async detector is an object with `name`, `type` and an async `detect(text)` that returns `{ start, end }` matches.
 
 ## Conversations
 
@@ -355,22 +386,23 @@ redacto reads text. To redact PDF or Word documents, extract their text with a t
 
 ### Functions
 
-| Function                                 | Description                                                                   |
-| ---------------------------------------- | ----------------------------------------------------------------------------- |
-| `redact(text, options?)`                 | Returns `{ text, map, entities }`                                             |
-| `restore(text, map, options?)`           | Returns the text with original values put back                                |
-| `detect(text, options?)`                 | Returns the entities that would be redacted                                   |
-| `redactObject(value, options?)`          | Redacts every string in a JSON-like value. Returns `{ value, map, entities }` |
-| `restoreObject(value, map, options?)`    | Restores every string in a JSON-like value                                    |
-| `createRedactor(options?)`               | Returns a reusable `{ detect, redact, redactObject, session }`                |
-| `createRestoreStream(map, options?)`     | Returns `{ write(chunk), end() }` for chunked text                            |
-| `restoreIterable(chunks, map, options?)` | Async generator over restored chunks                                          |
-| `createRestoreTransform(map, options?)`  | Web `TransformStream<string, string>`                                         |
-| `mergeMaps(...maps)`                     | Combines maps, throwing if they contradict each other                         |
-| `assertValidMap(value)`                  | Validates a map loaded from storage                                           |
-| `regexDetector(spec)`                    | Builds a detector from a regular expression                                   |
-| `dateDetector(options?)`                 | Builds a configurable date detector                                           |
-| `builtinFakers`                          | The built-in fake generators by entity type, for reuse with your own types    |
+| Function                                          | Description                                                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `redact(text, options?)`                          | Returns `{ text, map, entities }`                                                                                         |
+| `restore(text, map, options?)`                    | Returns the text with original values put back                                                                            |
+| `detect(text, options?)`                          | Returns the entities that would be redacted                                                                               |
+| `redactAsync`, `detectAsync`, `redactObjectAsync` | The same as `redact`, `detect` and `redactObject`, returning promises. Required for async detectors such as `redacto-ner` |
+| `redactObject(value, options?)`                   | Redacts every string in a JSON-like value. Returns `{ value, map, entities }`                                             |
+| `restoreObject(value, map, options?)`             | Restores every string in a JSON-like value                                                                                |
+| `createRedactor(options?)`                        | Returns a reusable `{ detect, redact, redactObject, session }`, plus the async variants                                   |
+| `createRestoreStream(map, options?)`              | Returns `{ write(chunk), end() }` for chunked text                                                                        |
+| `restoreIterable(chunks, map, options?)`          | Async generator over restored chunks                                                                                      |
+| `createRestoreTransform(map, options?)`           | Web `TransformStream<string, string>`                                                                                     |
+| `mergeMaps(...maps)`                              | Combines maps, throwing if they contradict each other                                                                     |
+| `assertValidMap(value)`                           | Validates a map loaded from storage                                                                                       |
+| `regexDetector(spec)`                             | Builds a detector from a regular expression                                                                               |
+| `dateDetector(options?)`                          | Builds a configurable date detector                                                                                       |
+| `builtinFakers`                                   | The built-in fake generators by entity type, for reuse with your own types                                                |
 
 ### Redact options
 
@@ -411,7 +443,7 @@ The map is plain JSON. It contains every original value, so store it with the sa
 redacto is a rules engine, and it is honest about what that means.
 
 - **Structured data is where it is strong.** Emails, card numbers, IBANs, SSNs, IP addresses and well-known key formats have shapes and checksums that rules detect with high precision.
-- **Names are a heuristic.** The `name` detector needs a cue: a title, or a common given name followed by a capitalised surname. It will miss unusual names, single names without a title, and names in lowercase, and it can flag a capitalised phrase that is not a name. For reliable name redaction, supply the names you know through `terms`. See [Names](#names).
+- **Names are a heuristic.** The `name` detector needs a cue: a title, or a common given name followed by a capitalised surname. It will miss unusual names, single names without a title, and names in lowercase, and it can flag a capitalised phrase that is not a name. For reliable name redaction, supply the names you know through `terms`, and consider the [local model](#finding-names-with-a-local-model). See [Names](#names).
 - **Dates are opt-in.** No date is redacted unless you enable the `date` detector. See [Dates](#dates).
 - **Not detected:** postal addresses, national ID formats other than the US SSN, and free-form medical or financial details. Add `patterns` or detectors for the formats that matter to you.
 - **Phone numbers are ambiguous.** Without a `+` prefix or a recognisable national format, a digit sequence is only treated as a phone number when a word such as "phone" or "tel" precedes it.
@@ -421,9 +453,20 @@ redacto is a rules engine, and it is honest about what that means.
 
 Redaction reduces risk; it is not proof of anonymisation. What remains in the text, such as a job title or a rare event, can still identify a person. Treat redacto as one layer of a privacy design, and review its output on your own data before relying on it.
 
-### Compared with Amazon Comprehend
+### Compared with cloud redaction services
 
-Comprehend's PII detection uses a trained model and is considerably better at finding names and addresses in free text; redacto's name detection is not a substitute for it. redacto runs locally with no per-request cost, is deterministic, catches secrets and credentials, and handles the round trip (consistent replacements, the map, restoring model output) that Comprehend leaves to you. If you already know the names involved and can pass them as `terms`, or your sensitive data is mostly structured, redacto can replace it. If you depend on finding unknown names in free text, it cannot do that on its own.
+Hosted PII detection services use trained models and find names and addresses in free text better than rules do. `redacto-ner` narrows that gap for names; for unknown postal addresses a hosted service is still ahead. They come with weaknesses of their own, which are the reason redacto exists:
+
+- **Your text goes to a third party.** The data you set out to protect is sent, unredacted, to another processor that you then have to vet, contract with and name in your privacy documentation.
+- **They detect and stop there.** You get offsets or a masked copy back. Keeping replacements consistent across a conversation, storing a map and restoring the model's answer are left for you to build.
+- **Masking is one-way.** Values become labels or mask characters. There are no realistic stand-ins, so the downstream model loses the shape of the data.
+- **They cost money per unit of text**, so the bill grows with every prompt and every retry.
+- **They add a network round trip** to each request, along with rate limits, request size limits, timeouts and an outage you do not control.
+- **Results are not reproducible.** The model behind the API can change without notice, so the same text may be redacted differently next month, and you cannot pin a version in a test.
+- **They need an account, credentials and connectivity**, which rules out air-gapped environments, most CI pipelines and local development without secrets.
+- **Coverage is fixed.** You get the entity types and languages the provider supports; adding your own identifiers, internal code names or a customer list is limited or impossible.
+
+redacto runs in your process with no network access, costs nothing per call, gives the same output for the same input, and covers the whole round trip.
 
 ## Security notes
 
