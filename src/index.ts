@@ -23,6 +23,8 @@ export {
 } from './detectors/index.js';
 export type { DateDetectorOptions, DateFormat, RegexDetectorSpec } from './detectors/index.js';
 export { builtinFakers } from './strategies/fake.js';
+export { createLogRedactor, defaultLogKeys } from './log.js';
+export type { LogRedactor, LogRedactorOptions } from './log.js';
 export { RedactoError } from './errors.js';
 export type { RedactoErrorCode } from './errors.js';
 export type {
@@ -33,6 +35,7 @@ export type {
   Detector,
   DetectorMatch,
   EntityType,
+  HashOptions,
   MapEntry,
   MaskOptions,
   PathEntity,

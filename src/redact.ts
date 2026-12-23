@@ -32,10 +32,12 @@ import type {
   Session,
   Strategy,
 } from './types.js';
-import { isWordChar, withFlags } from './utils/text.js';
+import { hmacSha256 } from './utils/sha256.js';
+import { escapeRegExp, isWordChar, withFlags } from './utils/text.js';
 
 const TYPE_NAME = /^[A-Z][A-Z0-9_]*$/;
-const STRATEGY_NAMES = ['token', 'fake', 'label', 'mask'];
+const STRATEGY_NAMES = ['token', 'fake', 'label', 'mask', 'hash'];
+const KEY_DETECTOR = 'key';
 const DEFAULT_SCORE = 0.8;
 const MAX_ATTEMPTS = 50;
 /** For this many attempts, fake people also avoid sharing a first or last name. */
@@ -58,6 +60,14 @@ interface Config {
   label: (type: EntityType) => string;
   mask: RedactOptions['mask'];
   fakers: Record<string, Replacer>;
+  /** The `hash` strategy's replacement for a value. */
+  hash: (type: EntityType, value: string) => string;
+  /** Whether `value` already is a fingerprint of this type, e.g. from an earlier pass. */
+  isHash: (type: EntityType, value: string) => boolean;
+  /** The entity type that a sensitive property name gives the values below it. */
+  keyType: ((path: (string | number)[]) => EntityType | undefined) | undefined;
+  /** Used in place of a circular reference; unset, one is an error. */
+  circular: string | undefined;
 }
 
 function invalid(message: string): never {
@@ -133,6 +143,77 @@ function resolveAllow(allow: RedactOptions['allow'] = []): Config['isAllowed'] {
   return (value) => literals.has(value.toLowerCase()) || patterns.some((p) => p.test(value));
 }
 
+/** One key per process, so that fingerprints agree between redactors unless a key is given. */
+let processKey: string | undefined;
+
+function resolveHash(options: RedactOptions['hash'] = {}): Pick<Config, 'hash' | 'isHash'> {
+  if (typeof options !== 'object' || options === null) invalid('hash must be an object');
+  const { key, length = 8, format = (type, digest) => `[${type}:${digest}]`, normalize } = options;
+  if (key !== undefined && (typeof key !== 'string' || key === '')) {
+    invalid('hash.key must be a non-empty string');
+  }
+  if (!Number.isInteger(length) || length < 4 || length > 64) {
+    invalid('hash.length must be an integer from 4 to 64');
+  }
+  if (typeof format !== 'function') invalid('hash.format must be a function');
+  const prepare =
+    normalize ??
+    ((value: string, type: EntityType) => (type === 'EMAIL' ? value.toLowerCase() : value));
+  let hmac: ((message: string) => string) | undefined;
+  const shapes = new Map<EntityType, RegExp | null>();
+  const isHash = (type: EntityType, value: string): boolean => {
+    let shape = shapes.get(type);
+    if (shape === undefined) {
+      const marker = '\u0000'.repeat(length);
+      const sample = String(format(type, marker));
+      shape = sample.includes(marker)
+        ? new RegExp(`^${sample.split(marker).map(escapeRegExp).join(`[0-9a-f]{${length}}`)}$`)
+        : null;
+      shapes.set(type, shape);
+    }
+    return shape?.test(value) ?? false;
+  };
+  const hash = (type: EntityType, value: string): string => {
+    hmac ??= hmacSha256(key ?? (processKey ??= `${randomSeed()}${randomSeed()}`));
+    // The type is part of the message, so equal strings of different types differ.
+    const replacement = format(type, hmac(`${type}\0${prepare(value, type)}`).slice(0, length));
+    if (typeof replacement !== 'string' || replacement === '') {
+      throw new RedactoError('REPLACEMENT_FAILED', 'hash.format must return a non-empty string');
+    }
+    return replacement;
+  };
+  return { hash, isHash };
+}
+
+const keyName = (key: string): string => key.toLowerCase().replace(/[-_\s]/g, '');
+
+function resolveKeys(keys: RedactOptions['keys']): Config['keyType'] {
+  if (keys === undefined) return undefined;
+  if (typeof keys !== 'object' || keys === null) invalid('keys must be an object');
+  const names = new Map<string, EntityType>();
+  const patterns: [RegExp, EntityType][] = [];
+  for (const [type, entries] of Object.entries(keys)) {
+    assertType(type, 'keys');
+    if (!Array.isArray(entries)) invalid(`keys.${type} must be an array`);
+    for (const entry of entries as unknown[]) {
+      if (typeof entry === 'string') names.set(keyName(entry), type);
+      else if (entry instanceof RegExp) patterns.push([withFlags(entry, '', 'gy'), type]);
+      else invalid(`keys.${type} must contain strings or regular expressions`);
+    }
+  }
+  if (names.size === 0 && patterns.length === 0) return undefined;
+  return (path) => {
+    // The property nearest to the value decides, then the ones above it.
+    for (let i = path.length - 1; i >= 0; i--) {
+      const key = path[i];
+      if (typeof key !== 'string') continue;
+      const type = names.get(keyName(key)) ?? patterns.find(([pattern]) => pattern.test(key))?.[1];
+      if (type !== undefined) return type;
+    }
+    return undefined;
+  };
+}
+
 function resolveConfig(options: RedactOptions): Config {
   if (typeof options !== 'object' || options === null) invalid('options must be an object');
   const { minScore = 0.5, label = defaultLabel, mask, fakers = {} } = options;
@@ -152,6 +233,9 @@ function resolveConfig(options: RedactOptions): Config {
     label: typeof label === 'function' ? label : () => label,
     mask,
     fakers,
+    ...resolveHash(options.hash),
+    keyType: resolveKeys(options.keys),
+    circular: (options as { circular?: string }).circular,
   };
 }
 
@@ -450,6 +534,7 @@ function redactText(
     let replacement: string;
     if (strategy === 'label') replacement = config.label(entity.type);
     else if (strategy === 'mask') replacement = maskValue(entity.value, config.mask);
+    else if (strategy === 'hash') replacement = config.hash(entity.type, entity.value);
     else {
       replacement = reversible(
         entity.type,
@@ -461,7 +546,7 @@ function redactText(
 
     pieces.push(text.slice(cursor, entity.start), replacement);
     cursor = entity.end;
-    const isReversible = strategy !== 'label' && strategy !== 'mask';
+    const isReversible = strategy !== 'label' && strategy !== 'mask' && strategy !== 'hash';
     entities.push({ ...entity, replacement, reversible: isReversible });
   }
 
@@ -480,8 +565,25 @@ export function createRedactor(options: RedactOptions = {}): Redactor {
     const result = redactText(config, text, index, detected);
     return { ...result, map: index.toMap() };
   };
+  const walk = {
+    numbers: config.keyType && ((path: (string | number)[]) => config.keyType!(path) !== undefined),
+    circular: config.circular,
+  };
+  /** A value under a sensitive property name is one entity, whatever it contains. */
+  const keyed = (text: string, path: (string | number)[]): DetectedEntity[] | undefined => {
+    const type = config.keyType?.(path);
+    if (type === undefined) return undefined;
+    // Nothing to hide, or hidden already by an earlier pass over the same entry.
+    if (text === '' || (config.strategyFor(type) === 'hash' && config.isHash(type, text)))
+      return [];
+    return [{ type, value: text, start: 0, end: text.length, score: 1, detector: KEY_DETECTOR }];
+  };
   const runObject = <T>(value: T, index: MapIndex): RedactObjectResult<T> => {
-    const result = redactObjectWith(value, (text) => redactText(config, text, index));
+    const result = redactObjectWith(
+      value,
+      (text, path) => redactText(config, text, index, keyed(text, path)),
+      walk,
+    );
     return { ...result, map: index.toMap() };
   };
   // Detection is awaited first, for every string. Replacing then happens in
@@ -492,17 +594,25 @@ export function createRedactor(options: RedactOptions = {}): Redactor {
     value: T,
     index: () => MapIndex,
   ): Promise<RedactObjectResult<T>> => {
-    const texts: string[] = [];
-    mapStrings(value, (text) => {
-      texts.push(text);
-      return text;
-    });
+    const texts: [string, (string | number)[]][] = [];
+    mapStrings(
+      value,
+      (text, path) => {
+        texts.push([text, path]);
+        return text;
+      },
+      walk,
+    );
     const detected: DetectedEntity[][] = [];
-    for (const text of texts) detected.push(await runDetectorsAsync(config, text));
+    for (const [text, path] of texts) {
+      detected.push(keyed(text, path) ?? (await runDetectorsAsync(config, text)));
+    }
     const target = index();
     let next = 0;
-    const result = redactObjectWith(value, (text) =>
-      redactText(config, text, target, detected[next++]),
+    const result = redactObjectWith(
+      value,
+      (text) => redactText(config, text, target, detected[next++]),
+      walk,
     );
     return { ...result, map: target.toMap() };
   };
