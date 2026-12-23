@@ -253,8 +253,8 @@ function validate(options: NerDetectorOptions): void {
  * `redactObjectAsync` or the same methods of a redactor or session.
  *
  * @example
- * import { defaultDetectors, redactAsync } from 'redacto';
- * import { nerDetector } from 'redacto-ner';
+ * import { defaultDetectors, redactAsync } from '@skybearlabs/redacto';
+ * import { nerDetector } from '@skybearlabs/redacto-ner';
  *
  * const ner = nerDetector();
  * const { text, map } = await redactAsync('Thanks, Priyanka!', {

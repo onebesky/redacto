@@ -4,7 +4,7 @@
  *
  *   npx tsx examples/chat-session.ts
  */
-import { createRedactor } from 'redacto';
+import { createRedactor } from '@skybearlabs/redacto';
 
 const redactor = createRedactor({
   strategy: 'fake',

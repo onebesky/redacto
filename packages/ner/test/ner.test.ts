@@ -5,8 +5,8 @@ import {
   redact,
   redactAsync,
   restore,
-} from 'redacto';
-import type { AsyncDetector } from 'redacto';
+} from '@skybearlabs/redacto';
+import type { AsyncDetector } from '@skybearlabs/redacto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   alignTokens,

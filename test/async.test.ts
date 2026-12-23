@@ -264,6 +264,6 @@ describe('cli --ner', () => {
   it('explains how to install the package when it is missing', async () => {
     const result = await cli(['redact', '--ner'], 'x');
     expect(result.code).toBe(1);
-    expect(result.err).toContain('npm install redacto-ner @huggingface/transformers');
+    expect(result.err).toContain('npm install @skybearlabs/redacto-ner @huggingface/transformers');
   });
 });

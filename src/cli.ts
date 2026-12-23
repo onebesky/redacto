@@ -43,7 +43,7 @@ Options
   -t, --term <TYPE=value>  A known sensitive value, e.g. PERSON="Jane Doe". Repeatable
   -a, --allow <value>      A value that must never be redacted. Repeatable
       --min-score <n>      Ignore matches below this confidence (0–1, default 0.5)
-      --ner                Also find names with a local model (needs redacto-ner)
+      --ner                Also find names with a local model (needs @skybearlabs/redacto-ner)
       --ner-model <id>     Model for --ner: a Hugging Face id or a local folder
       --format <name>      auto (default), text or json
       --json               redact: print { text, map, entities } as JSON
@@ -55,7 +55,7 @@ Options
 Notes
   Person names are found by simple rules and many are missed. Pass the names
   you know with --term PERSON="Jane Doe", or add --ner to find names with a
-  local model (npm install redacto-ner @huggingface/transformers).
+  local model (npm install @skybearlabs/redacto-ner @huggingface/transformers).
   Dates are only redacted with --detectors that include "date".
 
   The hash strategy replaces a value by a fingerprint such as [EMAIL:3f9a2c1b],
@@ -145,7 +145,7 @@ function redactOptions(flags: Flags, io: CliIo): RedactOptions {
   return options;
 }
 
-const NER_PACKAGE = 'redacto-ner';
+const NER_PACKAGE = '@skybearlabs/redacto-ner';
 
 async function withNer(options: RedactOptions, flags: Flags, io: CliIo): Promise<RedactOptions> {
   if (!flags.ner && flags['ner-model'] === undefined) return options;
@@ -155,7 +155,7 @@ async function withNer(options: RedactOptions, flags: Flags, io: CliIo): Promise
   } catch (cause) {
     throw new RedactoError(
       'INVALID_OPTIONS',
-      '--ner needs the redacto-ner package: npm install redacto-ner @huggingface/transformers',
+      '--ner needs the @skybearlabs/redacto-ner package: npm install @skybearlabs/redacto-ner @huggingface/transformers',
       { cause },
     );
   }

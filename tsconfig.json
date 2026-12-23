@@ -17,8 +17,8 @@
     "resolveJsonModule": true,
     "noEmit": true,
     "paths": {
-      "redacto": ["./src/index.ts"],
-      "redacto/node": ["./src/node.ts"]
+      "@skybearlabs/redacto": ["./src/index.ts"],
+      "@skybearlabs/redacto/node": ["./src/node.ts"]
     }
   },
   "include": [

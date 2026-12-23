@@ -100,7 +100,7 @@ Examples in the README are checked by `test/readme.test.ts`. When you add or cha
 
 ### Add an extension package
 
-Follow `packages/ner`: its own `package.json`, `redacto` as a peer dependency, heavy libraries as peer dependencies too, and tests that run with the root suite without network access. Use a stand-in for any model.
+Follow `packages/ner`: its own `package.json`, `@skybearlabs/redacto` as a peer dependency, heavy libraries as peer dependencies too, and tests that run with the root suite without network access. Use a stand-in for any model.
 
 ## Tests
 
@@ -137,7 +137,7 @@ CI runs the same checks on Node.js 20, 22 and 24. A maintainer reviews when CI i
 
 ## Releases
 
-Maintainers release. `redacto` and `redacto-ner` share one version number:
+Maintainers release. `@skybearlabs/redacto` and `@skybearlabs/redacto-ner` share one version number:
 
 1. Update the version in `package.json` and `packages/ner/package.json`, and move the `Unreleased` entries in `CHANGELOG.md` under the new version.
 2. Publish a GitHub release tagged `v<version>`. The release workflow checks the versions and publishes both packages to npm.

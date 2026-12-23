@@ -3,7 +3,7 @@
  *
  *   npx tsx examples/basic.ts
  */
-import { redact, restore } from 'redacto';
+import { redact, restore } from '@skybearlabs/redacto';
 
 const prompt = `Write a short, friendly reply to this customer.
 
