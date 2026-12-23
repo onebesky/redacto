@@ -1,6 +1,6 @@
 {
   "name": "@skybearlabs/redacto",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Offline, reversible PII and secret redaction for LLM pipelines. Replace sensitive data with tokens or realistic fakes, then restore it in the model's output.",
   "keywords": [
     "pii",

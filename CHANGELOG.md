@@ -6,9 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-23
+## [0.2.0] - 2026-12-23
 
-First release.
+First release on npm, as `@skybearlabs/redacto` and `@skybearlabs/redacto-ner`. Version 0.1.0 was
+never published.
 
 ### Added
 
@@ -38,5 +39,5 @@ First release.
 - `builtinFakers`, so the built-in fake generators can be reused for custom entity types.
 - A replacer may return `undefined` to fall back to a token.
 
-[Unreleased]: https://github.com/onebesky/redacto/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/onebesky/redacto/releases/tag/v0.1.0
+[Unreleased]: https://github.com/onebesky/redacto/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/onebesky/redacto/releases/tag/0.2.0
