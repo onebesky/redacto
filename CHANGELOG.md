@@ -20,9 +20,9 @@ First release.
 - Sessions that keep replacements consistent across a conversation, including parts of known names.
 - Lenient restoring of reformatted tokens and partial fake names.
 - Streaming restore: `createRestoreStream`, `restoreIterable` and `createRestoreTransform`.
-- `redacto/node` with `redactFile` and `restoreFile`, and the `redacto` command-line tool.
+- `@skybearlabs/redacto/node` with `redactFile` and `restoreFile`, and the `redacto` command-line tool.
 - Log redaction: `createLogRedactor` returns a fail-safe, one-way function for log messages and
-  structured entries, and `createLogTransform` (in `redacto/node`) redacts log streams line by line.
+  structured entries, and `createLogTransform` (in `@skybearlabs/redacto/node`) redacts log streams line by line.
 - `hash` strategy: replaces a value by a keyed fingerprint such as `[EMAIL:824334b3]`, the same for
   every occurrence. Configure it with the `hash` option.
 - `keys` option: property names whose values `redactObject` redacts whole.
@@ -30,9 +30,9 @@ First release.
 - Async detectors: `redactAsync`, `detectAsync`, `redactObjectAsync` and the same methods on
   redactors and sessions accept detectors that return a promise or an async iterable. The
   synchronous functions reject them with an `ASYNC_REQUIRED` error.
-- `redacto-ner`, a separate optional package (`packages/ner`) that finds names with a local
+- `@skybearlabs/redacto-ner`, a separate optional package (`packages/ner`) that finds names with a local
   named-entity model through Transformers.js.
-- CLI: `--ner` and `--ner-model` use `redacto-ner` when it is installed.
+- CLI: `--ner` and `--ner-model` use `@skybearlabs/redacto-ner` when it is installed.
 - `date` detector (opt-in) and `dateDetector(options)` to configure notations, day and month order,
   year range, context words, month names and extra patterns. Fake dates keep the original notation.
 - `builtinFakers`, so the built-in fake generators can be reused for custom entity types.

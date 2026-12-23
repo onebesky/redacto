@@ -7,5 +7,5 @@ export default defineConfig({
   dts: true,
   clean: true,
   sourcemap: false,
-  external: ['redacto', '@huggingface/transformers'],
+  external: ['@skybearlabs/redacto', '@huggingface/transformers'],
 });

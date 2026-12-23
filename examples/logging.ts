@@ -3,7 +3,7 @@
  *
  *   npx tsx examples/logging.ts
  */
-import { createLogRedactor } from 'redacto';
+import { createLogRedactor } from '@skybearlabs/redacto';
 
 // In production, read the key from a secret store so fingerprints stay the
 // same across restarts and machines. Without a key they change per process.

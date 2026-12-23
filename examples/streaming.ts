@@ -3,7 +3,7 @@
  *
  *   npx tsx examples/streaming.ts
  */
-import { redact, restoreIterable } from 'redacto';
+import { redact, restoreIterable } from '@skybearlabs/redacto';
 
 const { text, map } = redact('Summarise: jane@acme.io asked for access to 10.0.0.12.');
 console.log('sent:', text, '\n');

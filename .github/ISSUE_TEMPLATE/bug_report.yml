@@ -14,7 +14,7 @@ body:
       description: The smallest input and options that show the problem.
       render: ts
       placeholder: |
-        import { redact } from 'redacto';
+        import { redact } from '@skybearlabs/redacto';
         redact('…', { /* options */ });
     validations:
       required: true

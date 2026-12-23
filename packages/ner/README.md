@@ -1,4 +1,4 @@
-# redacto-ner
+# @skybearlabs/redacto-ner
 
 Finds person names for [redacto](https://github.com/onebesky/redacto) with a named-entity recognition model that runs on your machine. No text is sent anywhere.
 
@@ -7,7 +7,7 @@ redacto's built-in name detection is rule-based and misses lone first names, unc
 ## Install
 
 ```sh
-npm install redacto redacto-ner @huggingface/transformers
+npm install @skybearlabs/redacto @skybearlabs/redacto-ner @huggingface/transformers
 ```
 
 [Transformers.js](https://huggingface.co/docs/transformers.js) runs the model. It is a peer dependency so that you choose its version.
@@ -15,8 +15,8 @@ npm install redacto redacto-ner @huggingface/transformers
 ## Usage
 
 ```ts
-import { defaultDetectors, redactAsync, restore } from 'redacto';
-import { nerDetector } from 'redacto-ner';
+import { defaultDetectors, redactAsync, restore } from '@skybearlabs/redacto';
+import { nerDetector } from '@skybearlabs/redacto-ner';
 
 const ner = nerDetector();
 
@@ -32,7 +32,7 @@ restore(text, map);
 The detector is asynchronous. Use it with `redactAsync`, `detectAsync` and `redactObjectAsync`, or with the same methods of a redactor or session:
 
 ```ts
-import { createRedactor, defaultDetectors } from 'redacto';
+import { createRedactor, defaultDetectors } from '@skybearlabs/redacto';
 
 const redactor = createRedactor({ detectors: [...defaultDetectors, ner], strategy: 'fake' });
 const session = redactor.session();

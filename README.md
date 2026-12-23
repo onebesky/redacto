@@ -8,8 +8,8 @@
 # redacto
 
 [![CI](https://github.com/onebesky/redacto/actions/workflows/ci.yml/badge.svg)](https://github.com/onebesky/redacto/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/redacto.svg)](https://www.npmjs.com/package/redacto)
-[![license](https://img.shields.io/npm/l/redacto.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@skybearlabs/redacto.svg)](https://www.npmjs.com/package/@skybearlabs/redacto)
+[![license](https://img.shields.io/npm/l/@skybearlabs/redacto.svg)](./LICENSE)
 ![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)
 
 **Offline, reversible redaction of sensitive data for LLM pipelines.**
@@ -17,7 +17,7 @@
 redacto takes personal data and secrets out of text before it reaches a model, and puts them back into the model's answer afterwards. It runs entirely in your process: no network calls, no model downloads, no dependencies.
 
 ```ts
-import { redact, restore } from 'redacto';
+import { redact, restore } from '@skybearlabs/redacto';
 
 const { text, map } = redact(
   'Email Sarah Connor at sarah.connor@skynet.io or call +1 (415) 555-2671.',
@@ -67,7 +67,7 @@ Sending customer data to a hosted model is often a compliance problem, and a clo
 ## Install
 
 ```sh
-npm install redacto
+npm install @skybearlabs/redacto
 ```
 
 ## Examples
@@ -77,7 +77,7 @@ Every output below is produced by the library; the test suite checks them.
 ### A support message
 
 ```ts
-import { redact } from 'redacto';
+import { redact } from '@skybearlabs/redacto';
 
 const input = `Hi, I'm Sarah Connor. My card 4111 1111 1111 1111 was charged twice.
 Reach me at sarah.connor@example.com or +1 (415) 555-2671.`;
@@ -221,7 +221,7 @@ To replace only some of the built-in fakes, pass `fakers: { EMAIL: (ctx) => … 
 Select detectors by name. The list replaces the default set:
 
 ```ts
-import { defaultDetectors, redact } from 'redacto';
+import { defaultDetectors, redact } from '@skybearlabs/redacto';
 
 redact(text, { detectors: ['email', 'phone'] });
 redact(text, { detectors: [...defaultDetectors, 'uuid'] });
@@ -232,7 +232,7 @@ Every entity carries a confidence `score`. Checksum-validated and well-known for
 To see what would be redacted without changing anything:
 
 ```ts
-import { detect } from 'redacto';
+import { detect } from '@skybearlabs/redacto';
 
 detect('Card 4111 1111 1111 1111');
 // [{ type: 'CREDIT_CARD', value: '4111 1111 1111 1111', start: 5, end: 24, score: 0.95, detector: 'creditCard' }]
@@ -259,7 +259,7 @@ redact('Apollo launch: ticket EMP-123456, ask Jane Doe (jane@acme.io) or support
 For anything more involved, write a detector. It is an object with a `detect` method that returns spans:
 
 ```ts
-import { defaultDetectors, redact, regexDetector, type Detector } from 'redacto';
+import { defaultDetectors, redact, regexDetector, type Detector } from '@skybearlabs/redacto';
 
 const licensePlate: Detector = {
   name: 'license-plate',
@@ -288,7 +288,7 @@ redact(text, { detectors: [...defaultDetectors, licensePlate, orderId] });
 Dates are not redacted by default: most dates in a text are not personal, and a model often needs them. Turn the `date` detector on to redact all of them, or configure `dateDetector` to pick the ones that matter.
 
 ```ts
-import { dateDetector, defaultDetectors, redact } from 'redacto';
+import { dateDetector, defaultDetectors, redact } from '@skybearlabs/redacto';
 
 const text = 'Sarah Connor, born 17/05/1990, has an appointment on 03/04/2024.';
 
@@ -337,20 +337,20 @@ Names are the hardest thing to find without a language model, and redacto does n
 Ways to close the gap, from most to least reliable:
 
 1. **Supply the names you know.** In most applications the names in a prompt come from your own records: the customer, the account owner, the people on a ticket. Pass them as `terms: { PERSON: [...] }`. They are matched exactly and with full confidence, and lists of tens of thousands are fast.
-2. **Add the local model.** The optional [`redacto-ner`](#finding-names-with-a-local-model) package finds names with a named-entity model that runs on your machine.
+2. **Add the local model.** The optional [`@skybearlabs/redacto-ner`](#finding-names-with-a-local-model) package finds names with a named-entity model that runs on your machine.
 3. **Add patterns** for the places names appear in your data, for example `patterns: { PERSON: /(?<=^From: ).+$/m }`.
 
 ## Finding names with a local model
 
-The core of redacto contains no model. The separate `redacto-ner` package adds a detector backed by a named-entity recognition model that runs locally through [Transformers.js](https://huggingface.co/docs/transformers.js). The text still never leaves your machine.
+The core of redacto contains no model. The separate `@skybearlabs/redacto-ner` package adds a detector backed by a named-entity recognition model that runs locally through [Transformers.js](https://huggingface.co/docs/transformers.js). The text still never leaves your machine.
 
 ```sh
-npm install redacto-ner @huggingface/transformers
+npm install @skybearlabs/redacto-ner @huggingface/transformers
 ```
 
 ```ts
-import { defaultDetectors, redactAsync } from 'redacto';
-import { nerDetector } from 'redacto-ner';
+import { defaultDetectors, redactAsync } from '@skybearlabs/redacto';
+import { nerDetector } from '@skybearlabs/redacto-ner';
 
 const ner = nerDetector();
 
@@ -370,7 +370,7 @@ What to know before you use it:
 - **The default model is English.** Pass another token-classification model with ONNX weights for other languages.
 - **By default only people are reported.** Places and organisations can be mapped too: `labels: { PER: 'PERSON', LOC: 'LOCATION', ORG: 'ORGANIZATION' }`.
 
-See the [`redacto-ner` README](packages/ner/README.md) for all options. Any model, service or library can be plugged in the same way: an async detector is an object with `name`, `type` and an async `detect(text)` that returns `{ start, end }` matches.
+See the [`@skybearlabs/redacto-ner` README](packages/ner/README.md) for all options. Any model, service or library can be plugged in the same way: an async detector is an object with `name`, `type` and an async `detect(text)` that returns `{ start, end }` matches.
 
 ## Extending redacto
 
@@ -379,7 +379,7 @@ Everything redacto does is built from three small pieces that you can supply you
 ### A detector from a regular expression
 
 ```ts
-import { defaultDetectors, redact, regexDetector } from 'redacto';
+import { defaultDetectors, redact, regexDetector } from '@skybearlabs/redacto';
 
 const plate = regexDetector({
   name: 'uk-plate',
@@ -395,7 +395,7 @@ const plate = regexDetector({
 A detector is an object with a `name`, an entity `type` in `UPPER_SNAKE_CASE`, and a `detect(text)` that yields `{ start, end }` positions. It can consult anything you have in memory:
 
 ```ts
-import type { Detector } from 'redacto';
+import type { Detector } from '@skybearlabs/redacto';
 
 const employees = new Set(['E1042', 'E2210']);
 
@@ -419,10 +419,10 @@ A match may also carry its own `type` and `score`, so one detector can report se
 
 ### A detector that calls a model or a service
 
-Return a promise, or write an `async *detect`, and use the async functions. This is how [`redacto-ner`](#finding-names-with-a-local-model) is built, and it is the place to plug in any other model or lookup:
+Return a promise, or write an `async *detect`, and use the async functions. This is how [`@skybearlabs/redacto-ner`](#finding-names-with-a-local-model) is built, and it is the place to plug in any other model or lookup:
 
 ```ts
-import { redactAsync, type AsyncDetector } from 'redacto';
+import { redactAsync, type AsyncDetector } from '@skybearlabs/redacto';
 
 const crm: AsyncDetector = {
   name: 'crm-customers',
@@ -483,7 +483,7 @@ A detector is plain data and functions, so it can live in your codebase or be pu
 Replacements must stay consistent across the turns of a chat. A session keeps one map and extends it with every call:
 
 ```ts
-import { createRedactor } from 'redacto';
+import { createRedactor } from '@skybearlabs/redacto';
 
 const redactor = createRedactor({ strategy: 'fake', seed: 'docs' }); // options are compiled once
 const session = redactor.session();
@@ -509,7 +509,7 @@ Without a session, pass the previous map along: `redact(text, { map })`.
 To redact structured data such as a list of chat messages, use `redactObject`. It walks arrays and plain objects, redacts string values (never keys), and returns a deep copy:
 
 ```ts
-import { redactObject, restoreObject } from 'redacto';
+import { redactObject, restoreObject } from '@skybearlabs/redacto';
 
 const { value, map } = redactObject([
   { role: 'user', content: 'I am jane@acme.io' },
@@ -535,7 +535,7 @@ Replacements are matched as whole words, so `[EMAIL_1]` is never mistaken for `[
 A streamed response can split a token across chunks. The stream helpers hold back exactly the text that might still become a replacement and emit everything else immediately:
 
 ```ts
-import { restoreIterable } from 'redacto';
+import { restoreIterable } from '@skybearlabs/redacto';
 
 for await (const chunk of restoreIterable(llmTextStream, map)) {
   process.stdout.write(chunk);
@@ -549,7 +549,7 @@ There is also `createRestoreStream(map)` with `write(chunk)` / `end()` for manua
 Logs collect personal data and secrets without anyone deciding they should: an email in an error message, a token in a request dump, a card number in a stack trace. `createLogRedactor` returns a function to put between your application and its log output.
 
 ```ts
-import { createLogRedactor } from 'redacto';
+import { createLogRedactor } from '@skybearlabs/redacto';
 
 const redactLog = createLogRedactor({ hash: { key: process.env.LOG_HASH_KEY } }); // 'example-key' here
 
@@ -636,7 +636,7 @@ REDACTO_HASH_KEY=... redacto redact old.log --stream -o old.redacted.log
 ```
 
 ```ts
-import { createLogTransform } from 'redacto/node';
+import { createLogTransform } from '@skybearlabs/redacto/node';
 
 child.stdout.pipe(createLogTransform({ hash: { key } })).pipe(logFile);
 ```
@@ -647,10 +647,10 @@ The limits in [Accuracy and limitations](#accuracy-and-limitations) apply to log
 
 ## Files and the command line
 
-The `redacto/node` entry point adds file helpers. JSON files are redacted value by value, so the result is still valid JSON.
+The `@skybearlabs/redacto/node` entry point adds file helpers. JSON files are redacted value by value, so the result is still valid JSON.
 
 ```ts
-import { redactFile, restoreFile } from 'redacto/node';
+import { redactFile, restoreFile } from '@skybearlabs/redacto/node';
 
 const { map } = await redactFile('ticket.json', { output: 'ticket.redacted.json' });
 await restoreFile('answer.json', map, { output: 'answer.restored.json' });
@@ -680,25 +680,25 @@ redacto reads text. To redact PDF or Word documents, extract their text with a t
 
 ### Functions
 
-| Function                                          | Description                                                                                                               |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `redact(text, options?)`                          | Returns `{ text, map, entities }`                                                                                         |
-| `restore(text, map, options?)`                    | Returns the text with original values put back                                                                            |
-| `detect(text, options?)`                          | Returns the entities that would be redacted                                                                               |
-| `redactAsync`, `detectAsync`, `redactObjectAsync` | The same as `redact`, `detect` and `redactObject`, returning promises. Required for async detectors such as `redacto-ner` |
-| `redactObject(value, options?)`                   | Redacts every string in a JSON-like value. Returns `{ value, map, entities }`                                             |
-| `restoreObject(value, map, options?)`             | Restores every string in a JSON-like value                                                                                |
-| `createLogRedactor(options?)`                     | Returns a fail-safe, one-way function for log messages and entries, with `.line(text)` for log lines                      |
-| `createLogTransform(options?)`                    | From `redacto/node`: a stream that redacts logs line by line                                                              |
-| `createRedactor(options?)`                        | Returns a reusable `{ detect, redact, redactObject, session }`, plus the async variants                                   |
-| `createRestoreStream(map, options?)`              | Returns `{ write(chunk), end() }` for chunked text                                                                        |
-| `restoreIterable(chunks, map, options?)`          | Async generator over restored chunks                                                                                      |
-| `createRestoreTransform(map, options?)`           | Web `TransformStream<string, string>`                                                                                     |
-| `mergeMaps(...maps)`                              | Combines maps, throwing if they contradict each other                                                                     |
-| `assertValidMap(value)`                           | Validates a map loaded from storage                                                                                       |
-| `regexDetector(spec)`                             | Builds a detector from a regular expression                                                                               |
-| `dateDetector(options?)`                          | Builds a configurable date detector                                                                                       |
-| `builtinFakers`                                   | The built-in fake generators by entity type, for reuse with your own types                                                |
+| Function                                          | Description                                                                                                                            |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `redact(text, options?)`                          | Returns `{ text, map, entities }`                                                                                                      |
+| `restore(text, map, options?)`                    | Returns the text with original values put back                                                                                         |
+| `detect(text, options?)`                          | Returns the entities that would be redacted                                                                                            |
+| `redactAsync`, `detectAsync`, `redactObjectAsync` | The same as `redact`, `detect` and `redactObject`, returning promises. Required for async detectors such as `@skybearlabs/redacto-ner` |
+| `redactObject(value, options?)`                   | Redacts every string in a JSON-like value. Returns `{ value, map, entities }`                                                          |
+| `restoreObject(value, map, options?)`             | Restores every string in a JSON-like value                                                                                             |
+| `createLogRedactor(options?)`                     | Returns a fail-safe, one-way function for log messages and entries, with `.line(text)` for log lines                                   |
+| `createLogTransform(options?)`                    | From `@skybearlabs/redacto/node`: a stream that redacts logs line by line                                                              |
+| `createRedactor(options?)`                        | Returns a reusable `{ detect, redact, redactObject, session }`, plus the async variants                                                |
+| `createRestoreStream(map, options?)`              | Returns `{ write(chunk), end() }` for chunked text                                                                                     |
+| `restoreIterable(chunks, map, options?)`          | Async generator over restored chunks                                                                                                   |
+| `createRestoreTransform(map, options?)`           | Web `TransformStream<string, string>`                                                                                                  |
+| `mergeMaps(...maps)`                              | Combines maps, throwing if they contradict each other                                                                                  |
+| `assertValidMap(value)`                           | Validates a map loaded from storage                                                                                                    |
+| `regexDetector(spec)`                             | Builds a detector from a regular expression                                                                                            |
+| `dateDetector(options?)`                          | Builds a configurable date detector                                                                                                    |
+| `builtinFakers`                                   | The built-in fake generators by entity type, for reuse with your own types                                                             |
 
 ### Redact options
 
@@ -753,7 +753,7 @@ Redaction reduces risk; it is not proof of anonymisation. What remains in the te
 
 ### Compared with cloud redaction services
 
-Hosted PII detection services use trained models and find names and addresses in free text better than rules do. `redacto-ner` narrows that gap for names; for unknown postal addresses a hosted service is still ahead. They come with weaknesses of their own, which are the reason redacto exists:
+Hosted PII detection services use trained models and find names and addresses in free text better than rules do. `@skybearlabs/redacto-ner` narrows that gap for names; for unknown postal addresses a hosted service is still ahead. They come with weaknesses of their own, which are the reason redacto exists:
 
 - **Your text goes to a third party.** The data you set out to protect is sent, unredacted, to another processor that you then have to vet, contract with and name in your privacy documentation.
 - **They detect and stop there.** You get offsets or a masked copy back. Keeping replacements consistent across a conversation, storing a map and restoring the model's answer are left for you to build.
@@ -778,9 +778,9 @@ redacto runs in your process with no network access, costs nothing per call, giv
 
 redacto and redacto-ner are released under the [MIT License](./LICENSE): free to use, modify and distribute, including commercially, as long as the copyright notice is kept.
 
-- **`redacto` has no runtime dependencies**, so installing it brings in no third-party code.
+- **`@skybearlabs/redacto` has no runtime dependencies**, so installing it brings in no third-party code.
 - **Development tools** (TypeScript, tsup, Vitest, ESLint, Prettier and what they pull in) are used only to build and test. All are under permissive licenses (MIT, Apache-2.0, ISC, BSD, Blue Oak) except `lightningcss`, a build-time tool under MPL-2.0, which is not modified or shipped. `npm run check:licenses` enforces an allowlist in CI.
-- **`redacto-ner` is optional**, and what it needs is installed by you, not bundled:
+- **`@skybearlabs/redacto-ner` is optional**, and what it needs is installed by you, not bundled:
   - [Transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0) and ONNX Runtime (MIT).
   - Transformers.js depends on `sharp`, whose prebuilt `libvips` binaries are LGPL-3.0-or-later. They are dynamically linked and unmodified. redacto-ner does not use them, but they are installed.
   - The default model, [`Xenova/bert-base-NER`](https://huggingface.co/Xenova/bert-base-NER), is published under MIT. It was trained on the CoNLL-2003 dataset; check the terms of any model you choose against your own use.

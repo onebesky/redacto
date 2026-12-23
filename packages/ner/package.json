@@ -1,5 +1,5 @@
 {
-  "name": "redacto-ner",
+  "name": "@skybearlabs/redacto-ner",
   "version": "0.1.0",
   "description": "Find person names for redacto with a local named-entity model. Runs on your machine through Transformers.js; no text leaves it.",
   "keywords": [
@@ -55,11 +55,14 @@
   },
   "peerDependencies": {
     "@huggingface/transformers": ">=3.0.0",
-    "redacto": "^0.1.0"
+    "@skybearlabs/redacto": "^0.1.0"
   },
   "peerDependenciesMeta": {
     "@huggingface/transformers": {
       "optional": true
     }
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

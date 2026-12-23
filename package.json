@@ -1,5 +1,5 @@
 {
-  "name": "redacto",
+  "name": "@skybearlabs/redacto",
   "version": "0.1.0",
   "description": "Offline, reversible PII and secret redaction for LLM pipelines. Replace sensitive data with tokens or realistic fakes, then restore it in the model's output.",
   "keywords": [
@@ -55,7 +55,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "redacto": "./dist/bin.js"
+    "redacto": "dist/bin.js"
   },
   "files": [
     "dist",
@@ -93,5 +93,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

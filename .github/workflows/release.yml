@@ -28,11 +28,11 @@ jobs:
       # Each publish is skipped when that version is already on npm, so a
       # release that failed halfway can simply be run again.
       - name: Publish redacto
-        run: npm view "redacto@$(node -p "require('./package.json').version")" version 2>/dev/null | grep -q . || npm publish --provenance --access public
+        run: npm view "@skybearlabs/redacto@$(node -p "require('./package.json').version")" version 2>/dev/null | grep -q . || npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish redacto-ner
-        run: npm view "redacto-ner@$(node -p "require('./package.json').version")" version 2>/dev/null | grep -q . || npm publish --provenance --access public
+        run: npm view "@skybearlabs/redacto-ner@$(node -p "require('./package.json').version")" version 2>/dev/null | grep -q . || npm publish --provenance --access public
         working-directory: packages/ner
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
