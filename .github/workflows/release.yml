@@ -25,11 +25,14 @@ jobs:
         run: test "v$(node -p "require('./package.json').version")" = "${{ github.event.release.tag_name }}"
       - name: Check that both packages have the same version
         run: test "$(node -p "require('./package.json').version")" = "$(node -p "require('./packages/ner/package.json').version")"
-      - run: npm publish --provenance --access public
+      # Each publish is skipped when that version is already on npm, so a
+      # release that failed halfway can simply be run again.
+      - name: Publish redacto
+        run: npm view "redacto@$(node -p "require('./package.json').version")" version 2>/dev/null | grep -q . || npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish redacto-ner
-        run: npm publish --provenance --access public
+        run: npm view "redacto-ner@$(node -p "require('./package.json').version")" version 2>/dev/null | grep -q . || npm publish --provenance --access public
         working-directory: packages/ner
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
